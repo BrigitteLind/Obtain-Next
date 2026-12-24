@@ -72,10 +72,13 @@ object VersionCompare {
     }
 
     fun compare(a: String?, b: String?): Int {
-        if (a.isNullOrBlank()) return if (b.isNullOrBlank()) 0 else -1
-        if (b.isNullOrBlank()) return 1
-        val ta = tokenize(normalize(a))
-        val tb = tokenize(normalize(b))
+        // Treat JSON-null artifacts ("null", "undefined") exactly like a missing version.
+        val left = cleanTextOrNull(a)
+        val right = cleanTextOrNull(b)
+        if (left == null) return if (right == null) 0 else -1
+        if (right == null) return 1
+        val ta = tokenize(normalize(left))
+        val tb = tokenize(normalize(right))
         if (ta.isEmpty() && tb.isEmpty()) return 0
         if (ta.isEmpty()) return -1
         if (tb.isEmpty()) return 1
@@ -122,5 +125,7 @@ object VersionCompare {
         return 0
     }
 
-    fun isNewer(candidate: String?, current: String?): Boolean = compare(candidate, current) > 0
+    /** Missing versions can be ordered by [compare] but cannot establish that an update exists. */
+    fun isNewer(candidate: String?, current: String?): Boolean =
+        cleanTextOrNull(current) != null && compare(candidate, current) > 0
 }

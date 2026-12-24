@@ -65,6 +65,34 @@ class ThemeSettingsTest {
     }
 
     @Test
+    fun appearanceSettingsRoundTripLocallyAndInPortableBackups() {
+        val custom = Settings(
+            themeMode = 2, language = "en", blurEnabled = false, wideScreenBottomBar = true,
+            showUpdateBadge = false, topBarBlur = false, topBarExpandable = false, cardCompact = true,
+        )
+        val json = AppStore.settingsToJson(custom)
+        assertTrue(json.getBoolean("wideScreenBottomBar"))
+        assertFalse(json.getBoolean("showUpdateBadge"))
+        assertFalse(json.getBoolean("topBarBlur"))
+        assertFalse(json.getBoolean("topBarExpandable"))
+        assertTrue(json.getBoolean("cardCompact"))
+        assertEquals(custom, AppStore.settingsFromJson(json))
+        val encoded = BackupCodec.encode(emptyList(), custom.copy(backgroundChecks = true))
+        assertEquals(custom, BackupCodec.decode(encoded, emptyList()).settings)
+    }
+
+    @Test
+    fun legacyAndInvalidAppearanceSettingsUseCompatibleDefaults() {
+        val defaults = Settings()
+        assertFalse(defaults.wideScreenBottomBar)
+        assertTrue(defaults.showUpdateBadge && defaults.topBarBlur && defaults.topBarExpandable)
+        assertFalse(defaults.cardCompact)
+        val legacy = """{"themeMode":0,"topBarBlur":null,"showUpdateBadge":"invalid","cardCompact":{}}"""
+        assertEquals(defaults, AppStore.settingsFromJson(JSONObject(legacy)))
+        assertEquals(defaults, BackupCodec.decode("""{"apps":[],"settings":$legacy}""", emptyList()).settings)
+    }
+
+    @Test
     fun defaultSettingsUseFollowSystemTheme() {
         val defaults = Settings()
         assertEquals(0, defaults.themeMode)

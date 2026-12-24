@@ -8,6 +8,7 @@ import dev.bikram.obtainx.data.UpdateStatus
 import dev.bikram.obtainx.data.canInstall
 import dev.bikram.obtainx.data.checkInOrder
 import dev.bikram.obtainx.data.uiState
+import dev.bikram.obtainx.data.updateStatus
 import dev.bikram.obtainx.data.withRelease
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -15,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,6 +65,60 @@ class UpdateChecksTest {
         val removed = mapOf("org.example.app" to null)
         assertEquals(UpdateStatus.NOT_INSTALLED, app.uiState(removed).status)
         assertFalse(CheckResult(app).canInstall(app, removed))
+    }
+
+    @Test
+    fun missingPackageNameNeverFallsBackToCachedVersionOrAnUnrelatedPackage() {
+        for (pkg in listOf(null, "", " ", "null", " NULL ", "undefined")) {
+            val unknown = app.copy(packageName = pkg)
+            val live = versions + (pkg.orEmpty() to "1")
+            val state = unknown.uiState(live)
+            assertNull(state.installedVersion)
+            assertNull(state.app.installedVersion)
+            assertNull(state.app.packageName)
+            assertEquals(UpdateStatus.NOT_INSTALLED, state.status)
+            assertEquals(UpdateStatus.NOT_INSTALLED, unknown.updateStatus("1"))
+            assertFalse(CheckResult(unknown).canInstall(unknown, live))
+        }
+    }
+
+    @Test
+    fun missingOrUnavailableLocalVersionNeverQueuesAnUpdate() {
+        for (missing in listOf(null, "", " \t", "Null", " NULL ", "undefined")) {
+            val live = mapOf("org.example.app" to missing)
+            val state = app.uiState(live)
+            assertNull(state.installedVersion)
+            assertEquals(UpdateStatus.NOT_INSTALLED, app.updateStatus(missing))
+            assertEquals(UpdateStatus.NOT_INSTALLED, state.status)
+            assertFalse(CheckResult(app).canInstall(app, live))
+        }
+        assertFalse(CheckResult(app).canInstall(app, emptyMap()))
+        assertEquals(UpdateStatus.NOT_INSTALLED, app.uiState(emptyMap()).status)
+    }
+
+    @Test
+    fun nullRemoteVersionCannotTriggerAnUpdateOrLeakIntoTheDisplayRecord() {
+        val bad = app.copy(latestVersion = " NuLL ", latestApkUrl = " undefined ")
+        assertNull(bad.uiState(versions).app.latestVersion)
+        assertNull(bad.uiState(versions).app.latestApkUrl)
+        assertEquals(UpdateStatus.UP_TO_DATE, bad.uiState(versions).status)
+        assertFalse(CheckResult(bad).canInstall(bad, versions))
+        val refreshed = app.withRelease(AppRelease("null", "https://example.org/app.apk", "", "", "null"))
+        assertNull(refreshed.latestVersion)
+        assertEquals(app.packageName, refreshed.packageName)
+        assertEquals(UpdateStatus.UP_TO_DATE, refreshed.uiState(versions).status)
+    }
+
+    @Test
+    fun realLocalVersionOverridesStaleBackupAndDisappearsAfterUninstall() {
+        val item = app.copy(installedVersion = "99")
+        val state = item.uiState(mapOf("org.example.app" to " 1 "))
+        assertEquals("1", state.installedVersion)
+        assertEquals(UpdateStatus.UPDATE_AVAILABLE, state.status)
+        assertTrue(CheckResult(item).canInstall(item, versions))
+        assertEquals(UpdateStatus.NOT_INSTALLED, item.uiState(emptyMap()).status)
+        val changed = item.copy(packageName = "org.other.app")
+        assertFalse(CheckResult(item).canInstall(changed, mapOf("org.other.app" to "1")))
     }
 
     @Test

@@ -70,6 +70,7 @@ fun AppDetailContent(
     onBack: () -> Unit,
 ) {
     val app = state.app
+    val installedVersion = state.installedVersion
     val colors = MiuixTheme.colorScheme
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
@@ -78,8 +79,8 @@ fun AppDetailContent(
     var showDelete by remember { mutableStateOf(false) }
 
     val subtitle = when {
-        state.installedVersion != null ->
-            stringResource(R.string.detail_subtitle_installed, state.installedVersion)
+        installedVersion != null ->
+            stringResource(R.string.detail_subtitle_installed, installedVersion)
 
         app.latestVersion != null ->
             stringResource(R.string.detail_subtitle_latest, app.latestVersion)
@@ -196,7 +197,7 @@ fun AppDetailContent(
                     ) {
                         DetailRow(
                             label = stringResource(R.string.label_installed_version),
-                            value = state.installedVersion ?: stringResource(R.string.not_installed),
+                            value = installedVersion ?: stringResource(R.string.not_installed),
                         )
                         DetailRow(
                             label = stringResource(R.string.label_latest_version),
@@ -334,7 +335,7 @@ fun AppDetailContent(
                                         enabled = !checking,
                                         textStyle = MiuixTheme.textStyles.body2,
                                     )
-                                    if (state.installedVersion != null) {
+                                    if (installedVersion != null) {
                                         TextButton(
                                             text = stringResource(R.string.action_uninstall),
                                             onClick = { vm.uninstallApp(app.packageName) },

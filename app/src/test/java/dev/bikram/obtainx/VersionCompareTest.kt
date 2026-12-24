@@ -28,6 +28,16 @@ class VersionCompareTest {
     }
 
     @Test
+    fun orderingMissingValuesIsNotEvidenceOfAnUpdate() {
+        for (missing in listOf(null, "", " ", "null", " NuLL ", "UNDEFINED")) {
+            assertEquals(0, VersionCompare.compare(null, missing))
+            assertTrue(VersionCompare.compare("2.0", missing) > 0)
+            assertFalse(VersionCompare.isNewer("2.0", missing))
+            assertFalse(VersionCompare.isNewer(missing, "1.0"))
+        }
+    }
+
+    @Test
     fun suffixesAndNulls() {
         assertTrue(VersionCompare.compare("1.0.0+build5", "1.0.0") >= 0)
         assertTrue(VersionCompare.compare("1.0.0", "1.0.0-foss") > 0)

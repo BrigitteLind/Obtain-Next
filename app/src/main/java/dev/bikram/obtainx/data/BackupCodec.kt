@@ -9,6 +9,12 @@ import org.json.JSONTokener
 object BackupCodec {
     data class Decoded(val apps: List<TrackedApp>, val settings: Settings?)
 
+    /** Full-fidelity section written by Obtain-Next. */
+    const val FULL_RECORDS_KEY = "obtainNext"
+
+    /** Full-fidelity section written by ObtainX-Miuix builds; still read for old backups. */
+    const val LEGACY_FULL_RECORDS_KEY = "obtainxMiuix"
+
     fun encode(apps: List<TrackedApp>, settings: Settings): String {
         val compatible = JSONArray()
         val full = JSONArray()
@@ -25,33 +31,33 @@ object BackupCodec {
         return JSONObject().apply {
             put("apps", compatible)
             put("settings", portable)
-            put("obtainxMiuix", JSONObject().put("version", 1).put("apps", full))
+            put(FULL_RECORDS_KEY, JSONObject().put("version", 1).put("apps", full))
         }.toString(2)
     }
 
     private fun compatibleApp(app: TrackedApp): JSONObject {
         val apks = JSONArray()
-        if (!app.latestApkUrl.isNullOrBlank()) {
-            apks.put(JSONArray().put(app.latestApkUrl).put("${app.name}.apk"))
+        cleanTextOrNull(app.latestApkUrl)?.let { url ->
+            apks.put(JSONArray().put(url).put("${app.name}.apk"))
         }
         val additional = JSONObject().apply {
             put("includePrereleases", app.includePrereleases)
             app.versionRegex?.let { put("versionExtractionRegEx", it) }
             app.apkFilterRegex?.let { put("apkFilterRegEx", it) }
-            app.packageName?.let { put("appId", it) }
+            cleanTextOrNull(app.packageName)?.let { put("appId", it) }
         }
         return JSONObject().apply {
             put("id", app.id)
             put("url", app.url)
             put("author", app.author)
             put("name", app.name)
-            put("installedVersion", app.installedVersion ?: JSONObject.NULL)
-            put("latestVersion", app.latestVersion ?: JSONObject.NULL)
+            put("installedVersion", cleanTextOrNull(app.installedVersion) ?: JSONObject.NULL)
+            put("latestVersion", cleanTextOrNull(app.latestVersion) ?: JSONObject.NULL)
             put("apkUrls", apks.toString())
             put("additionalSettings", additional.toString())
             put("pinned", app.pinned)
             put("changeLog", app.latestNotes ?: JSONObject.NULL)
-            app.iconUrl?.let { put("iconUrl", it) }
+            cleanTextOrNull(app.iconUrl)?.let { put("iconUrl", it) }
         }
     }
 
@@ -61,12 +67,13 @@ object BackupCodec {
         val value = parser.nextValue()
         if (parser.nextClean() != '\u0000') throw JSONException("Unexpected data after backup")
         val root = value as? JSONObject
-        val full = root?.optJSONObject("obtainxMiuix")?.optJSONArray("apps")
+        val full = root?.optJSONObject(FULL_RECORDS_KEY)?.optJSONArray("apps")
+            ?: root?.optJSONObject(LEGACY_FULL_RECORDS_KEY)?.optJSONArray("apps")
         val records = full ?: root?.optJSONArray("apps") ?: (value as? JSONArray)
             ?: throw JSONException("Missing apps array")
         val candidates = (0 until records.length()).mapNotNull { index ->
             val record = records.optJSONObject(index) ?: return@mapNotNull null
-            val url = record.text("url")?.trim() ?: return@mapNotNull null
+            val url = cleanTextOrNull(record.text("url")) ?: return@mapNotNull null
             if (full != null) {
                 AppStore.appFromJson(record).copy(id = AppStore.newId(), url = url)
             } else {
@@ -108,12 +115,12 @@ object BackupCodec {
             sourceType = SourceResolver.detectSource(url),
             name = record.text("name") ?: url,
             author = record.text("author").orEmpty(),
-            packageName = additional.text("appId"),
-            latestVersion = record.text("latestVersion"),
-            latestApkUrl = apkUrl?.takeIf { it.isNotBlank() },
+            packageName = cleanTextOrNull(additional.text("appId")) ?: cleanTextOrNull(record.text("packageName")),
+            latestVersion = cleanTextOrNull(record.text("latestVersion")),
+            latestApkUrl = cleanTextOrNull(apkUrl),
             latestNotes = record.text("changeLog"),
-            iconUrl = record.text("iconUrl"),
-            installedVersion = record.text("installedVersion"),
+            iconUrl = cleanTextOrNull(record.text("iconUrl")),
+            installedVersion = cleanTextOrNull(record.text("installedVersion")),
             includePrereleases = additional.optBoolean("includePrereleases", false),
             versionRegex = additional.text("versionExtractionRegEx"),
             apkFilterRegex = additional.text("apkFilterRegEx"),

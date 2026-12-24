@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ObtainX</string>
+    <string name="app_name">Obtain-Next</string>
 
     <!-- Navigation -->
     <string name="nav_apps">应用</string>
@@ -15,7 +15,7 @@
     <string name="common_remove">移除</string>
 
     <!-- Tabs -->
-    <string name="apps_title">ObtainX</string>
+    <string name="apps_title">Obtain-Next</string>
     <string name="apps_subtitle_empty">直接从发布源跟踪应用更新</string>
     <string name="apps_subtitle_updates">%1$d 个应用 · 有 %2$d 个更新可用</string>
     <string name="apps_subtitle_ok">%1$d 个应用 · 下拉检查更新</string>
@@ -40,13 +40,6 @@
     <!-- App list -->
     <string name="search_hint">搜索应用</string>
     <string name="search_empty">没有匹配的应用</string>
-    <string name="sort_title">应用排序</string>
-    <string name="sort_current">排序：%1$s</string>
-    <string name="sort_name_asc">名称 A → Z</string>
-    <string name="sort_name_desc">名称 Z → A</string>
-    <string name="sort_recently_added">最近添加</string>
-    <string name="sort_recently_checked">最近检查</string>
-    <string name="sort_update_first">有更新优先</string>
     <string name="empty_title">还没有跟踪任何应用</string>
     <string name="empty_desc">支持跟踪 GitHub、F-Droid、GitLab、Codeberg、APK 直链，以及任何包含 APK 链接的网页。</string>
     <string name="empty_add">添加第一个应用</string>
@@ -56,7 +49,7 @@
     <string name="badge_update">更新</string>
     <string name="version_arrow">%1$s → %2$s</string>
     <string name="up_to_date_with_version">已是最新 · %1$s</string>
-    <string name="latest_version_short">最新 %1$s</string>
+    <string name="latest_version_short">未安装 · 最新 %1$s</string>
     <string name="not_installed">未安装</string>
     <string name="action_update">更新</string>
     <string name="action_install">安装</string>
@@ -111,7 +104,7 @@
 
     <!-- Add app -->
     <string name="add_url_title">应用 URL 或包名</string>
-    <string name="add_url_summary">粘贴仓库地址、商店页面或 APK 直链，ObtainX 会自动识别来源。</string>
+    <string name="add_url_summary">粘贴仓库地址、商店页面或 APK 直链，Obtain-Next 会自动识别来源。</string>
     <string name="add_url_placeholder">https://github.com/owner/repo</string>
     <string name="detected_source">已识别：%1$s</string>
     <string name="advanced_options_title">高级选项</string>
@@ -143,9 +136,9 @@
     <string name="export_backup_title">导出备份</string>
     <string name="export_backup_summary">将跟踪的应用和设置保存为 JSON 文件</string>
     <string name="import_backup_title">导入备份</string>
-    <string name="import_backup_summary">合并 ObtainX / Obtainium 导出文件中的应用</string>
+    <string name="import_backup_summary">合并 Obtain-Next / Obtainium 导出文件中的应用</string>
     <string name="compat_title">兼容性</string>
-    <string name="compat_desc">ObtainX-Miuix 可读取标准的 ObtainX / Obtainium 导出文件，包括预发布、版本正则和 APK 过滤等单应用选项。导入时会合并条目到应用库，并按 URL 跳过重复项。</string>
+    <string name="compat_desc">Obtain-Next 可读取标准的 ObtainX / Obtainium 导出文件，包括预发布、版本正则和 APK 过滤等单应用选项。导入时会合并条目到应用库，并按 URL 跳过重复项。</string>
     <string name="badge_json">JSON</string>
     <string name="badge_merge_import">合并导入</string>
     <string name="badge_settings_included">包含设置</string>
@@ -182,9 +175,9 @@
     <string name="root_status_checking">Root 状态：检测中…</string>
     <string name="root_status_refresh_summary">点击重新检测</string>
     <string name="section_about">关于</string>
-    <string name="about_title">ObtainX · miuix 版</string>
-    <string name="about_desc">版本 v3 · 使用 miuix UI 库（0.9.5-rc06）以原生 Kotlin / Jetpack Compose 重写的 ObtainX。</string>
-    <string name="link_obtainx_title">ObtainX 项目</string>
+    <string name="about_title">Obtain-Next</string>
+    <string name="about_desc">版本 v4 · 使用 Kotlin、Jetpack Compose 和 miuix（0.9.5-rc06）构建。</string>
+    <string name="link_obtainx_title">上游项目：ObtainX</string>
     <string name="link_obtainx_summary">github.com/bikram-agarwal/ObtainX</string>
     <string name="link_miuix_title">miuix UI 库</string>
     <string name="link_miuix_summary">github.com/compose-miuix-ui/miuix</string>
@@ -198,14 +191,14 @@
     <string name="lang_en">English</string>
 
     <!-- Snackbar / ViewModel messages -->
-    <string name="msg_install_permission">请为 ObtainX 开启“安装未知应用”权限后返回</string>
+    <string name="msg_install_permission">请为 Obtain-Next 开启“安装未知应用”权限后返回</string>
     <string name="msg_install_failed">安装失败：%1$s</string>
     <string name="msg_unknown_error">未知错误</string>
     <string name="msg_installed">已安装 %1$s %2$s</string>
     <string name="msg_installed_via_root">已通过 Root 静默安装 %1$s %2$s</string>
     <string name="msg_app_update_available">%1$s：有可用更新 %2$s</string>
     <string name="msg_app_up_to_date">%1$s：已是最新版本</string>
-    <string name="msg_app_latest">%1$s：最新版本为 %2$s</string>
+    <string name="msg_app_latest">%1$s 未安装 · 最新版本：%2$s</string>
     <string name="msg_checked">已检查</string>
     <string name="msg_check_failed">检查失败：%1$s</string>
     <string name="msg_check_failed_short">检查失败</string>
@@ -227,7 +220,7 @@
     <string name="msg_package_unknown">未知包名</string>
     <string name="msg_could_not_launch">无法启动 %1$s</string>
     <string name="msg_no_browser">没有可用的浏览器</string>
-    <string name="msg_open_settings_hint">请前往 设置 → 应用 → ObtainX → 安装未知应用</string>
+    <string name="msg_open_settings_hint">请前往 设置 → 应用 → Obtain-Next → 安装未知应用</string>
     <string name="msg_cannot_open_file">无法打开所选文件</string>
     <string name="msg_backup_exported">备份已导出 · 共 %1$d 个应用</string>
     <string name="msg_export_failed">导出失败：%1$s</string>

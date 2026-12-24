@@ -4,7 +4,7 @@
     <string name="background_summary">Check about every 12 hours when online and notify you about updates for installed apps</string>
     <string name="background_blocked">Checks paused. Allow notifications to resume.</string>
     <string name="background_allow">Allow update notifications</string>
-    <string name="background_permission_summary">Allow notifications in system settings so ObtainX can alert you when an installed app has an update.</string>
+    <string name="background_permission_summary">Allow notifications in system settings so Obtain-Next can alert you when an installed app has an update.</string>
     <string name="background_open_settings">Open settings</string>
     <string name="background_channel">App updates</string>
     <string name="token_title">GitHub access token</string>

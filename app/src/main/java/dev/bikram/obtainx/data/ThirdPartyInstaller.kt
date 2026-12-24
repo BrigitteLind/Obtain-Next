@@ -79,7 +79,7 @@ class ThirdPartyInstaller(private val context: Context) {
      * Lists user-installed apps that can receive an APK install request, covering both
      * `ACTION_INSTALL_PACKAGE` handlers and installers that only advertise
      * `ACTION_VIEW` for `application/vnd.android.package-archive`. System/OEM installers and
-     * ObtainX itself are excluded.
+     * Obtain-Next itself are excluded.
      */
     fun availableInstallers(): List<InstallerOption> = candidates(probeUri()).map { it.option }
 
@@ -128,7 +128,7 @@ class ThirdPartyInstaller(private val context: Context) {
 
     /**
      * Launches [apk] through the preferred package when it is installed and advertised as a
-     * candidate; otherwise opens ObtainX's own installer picker. Returns true when the target
+     * candidate; otherwise opens Obtain-Next's own installer picker. Returns true when the target
      * installer or the picker was started.
      */
     fun launch(apk: File, preferredPackage: String?): Boolean {
@@ -244,7 +244,7 @@ class ThirdPartyInstaller(private val context: Context) {
 }
 
 /**
- * ObtainX's own chooser for "ask every time" handoffs. It lists both `INSTALL_PACKAGE` and
+ * Obtain-Next's own chooser for "ask every time" handoffs. It lists both `INSTALL_PACKAGE` and
  * VIEW-only third-party installers, then grants the content URI to the single package the user
  * selects. This avoids granting read access to every handler before the user chooses.
  */

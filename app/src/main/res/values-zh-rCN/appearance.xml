@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_summary">主题、语言、导航与应用列表布局</string>
+    <string name="appearance_interface">界面</string>
+    <string name="appearance_navigation">导航</string>
+    <string name="appearance_bottom_bar">宽屏使用悬浮底栏</string>
+    <string name="appearance_bottom_bar_summary">平板或宽窗口下使用底部导航栏代替侧边栏</string>
+    <string name="appearance_badge">显示更新角标</string>
+    <string name="appearance_badge_summary">在「应用」导航图标上显示可更新应用的数量</string>
+    <string name="appearance_effects">玻璃效果</string>
+    <string name="appearance_blur_unsupported">当前设备不支持玻璃模糊效果</string>
+    <string name="appearance_blur_required">开启玻璃模糊效果后可用</string>
+    <string name="appearance_top_bar_blur">顶栏渐进模糊</string>
+    <string name="appearance_top_bar_blur_summary">滚动时，滑入顶栏下方的内容逐渐模糊</string>
+    <string name="appearance_home">应用主页</string>
+    <string name="appearance_expandable">展开大标题</string>
+    <string name="appearance_expandable_summary">大标题随滚动收起，关闭后始终显示紧凑标题</string>
+    <string name="appearance_compact_cards">紧凑应用卡片</string>
+    <string name="appearance_compact_cards_summary">缩小间距并隐藏作者和来源，单屏显示更多应用</string>
+
+    <string name="refresh_pull">下拉检查更新</string>
+    <string name="refresh_release">松开检查更新</string>
+    <string name="refresh_checking">正在检查更新…</string>
+    <string name="refresh_finished">检查完成</string>
+</resources>

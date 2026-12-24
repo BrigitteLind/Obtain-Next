@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.ObtainX" parent="BaseTheme.ObtainX">
+    <style name="Theme.ObtainNext" parent="BaseTheme.ObtainNext">
         <item name="android:windowSplashScreenBackground">@color/launch_background</item>
     </style>
 </resources>

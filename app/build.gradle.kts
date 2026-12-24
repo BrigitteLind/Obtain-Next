@@ -16,8 +16,8 @@ android {
         applicationId = "dev.bikram.obtainx"
         minSdk = 26
         targetSdk = 37
-        versionCode = 30000
-        versionName = "v3"
+        versionCode = 30001
+        versionName = "v4"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

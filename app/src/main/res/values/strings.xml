@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ObtainX</string>
+    <string name="app_name">Obtain-Next</string>
 
     <!-- Navigation -->
     <string name="nav_apps">Apps</string>
@@ -15,7 +15,7 @@
     <string name="common_remove">Remove</string>
 
     <!-- Tabs -->
-    <string name="apps_title">ObtainX</string>
+    <string name="apps_title">Obtain-Next</string>
     <string name="apps_subtitle_empty">Track apps straight from the source</string>
     <string name="apps_subtitle_updates">%1$d apps · %2$d update(s) available</string>
     <string name="apps_subtitle_ok">%1$d app(s) · pull down to check</string>
@@ -40,13 +40,6 @@
     <!-- App list -->
     <string name="search_hint">Search apps</string>
     <string name="search_empty">No matching apps</string>
-    <string name="sort_title">Sort apps</string>
-    <string name="sort_current">Sort: %1$s</string>
-    <string name="sort_name_asc">Name A → Z</string>
-    <string name="sort_name_desc">Name Z → A</string>
-    <string name="sort_recently_added">Recently added</string>
-    <string name="sort_recently_checked">Recently checked</string>
-    <string name="sort_update_first">Updates first</string>
     <string name="empty_title">No apps tracked yet</string>
     <string name="empty_desc">Track apps from GitHub, F-Droid, GitLab, Codeberg, direct APK links or any page that links an APK.</string>
     <string name="empty_add">Add your first app</string>
@@ -56,7 +49,7 @@
     <string name="badge_update">Update</string>
     <string name="version_arrow">%1$s → %2$s</string>
     <string name="up_to_date_with_version">Up to date · %1$s</string>
-    <string name="latest_version_short">Latest %1$s</string>
+    <string name="latest_version_short">Not installed · Latest %1$s</string>
     <string name="not_installed">Not installed</string>
     <string name="action_update">Update</string>
     <string name="action_install">Install</string>
@@ -111,7 +104,7 @@
 
     <!-- Add app -->
     <string name="add_url_title">App URL or package name</string>
-    <string name="add_url_summary">Paste a repository, store page or direct APK link. ObtainX detects the source automatically.</string>
+    <string name="add_url_summary">Paste a repository, store page or direct APK link. Obtain-Next detects the source automatically.</string>
     <string name="add_url_placeholder">https://github.com/owner/repo</string>
     <string name="detected_source">Detected: %1$s</string>
     <string name="advanced_options_title">Advanced options</string>
@@ -143,9 +136,9 @@
     <string name="export_backup_title">Export backup</string>
     <string name="export_backup_summary">Save tracked apps and settings as a JSON file</string>
     <string name="import_backup_title">Import backup</string>
-    <string name="import_backup_summary">Merge apps from an ObtainX / Obtainium export file</string>
+    <string name="import_backup_summary">Merge apps from an Obtain-Next / Obtainium export file</string>
     <string name="compat_title">Compatibility</string>
-    <string name="compat_desc">ObtainX-Miuix reads standard ObtainX / Obtainium export files, including per-app options such as pre-releases, version regex and APK filters. Importing merges entries into your library and skips duplicates by URL.</string>
+    <string name="compat_desc">Obtain-Next reads standard ObtainX / Obtainium export files, including per-app options such as pre-releases, version regex and APK filters. Importing merges entries into your library and skips duplicates by URL.</string>
     <string name="badge_json">JSON</string>
     <string name="badge_merge_import">Merge import</string>
     <string name="badge_settings_included">Settings included</string>
@@ -182,9 +175,9 @@
     <string name="root_status_checking">Root status: checking…</string>
     <string name="root_status_refresh_summary">Tap to check again</string>
     <string name="section_about">About</string>
-    <string name="about_title">ObtainX · miuix edition</string>
-    <string name="about_desc">Version v3 · native Kotlin / Jetpack Compose rewrite of ObtainX with the miuix UI library (0.9.5-rc06).</string>
-    <string name="link_obtainx_title">ObtainX project</string>
+    <string name="about_title">Obtain-Next</string>
+    <string name="about_desc">Version v4 · Built with Kotlin, Jetpack Compose and miuix (0.9.5-rc06).</string>
+    <string name="link_obtainx_title">Upstream project: ObtainX</string>
     <string name="link_obtainx_summary">github.com/bikram-agarwal/ObtainX</string>
     <string name="link_miuix_title">miuix UI library</string>
     <string name="link_miuix_summary">github.com/compose-miuix-ui/miuix</string>
@@ -198,14 +191,14 @@
     <string name="lang_en">English</string>
 
     <!-- Snackbar / ViewModel messages -->
-    <string name="msg_install_permission">Allow “Install unknown apps” for ObtainX, then come back</string>
+    <string name="msg_install_permission">Allow “Install unknown apps” for Obtain-Next, then come back</string>
     <string name="msg_install_failed">Install failed: %1$s</string>
     <string name="msg_unknown_error">unknown error</string>
     <string name="msg_installed">Installed %1$s %2$s</string>
     <string name="msg_installed_via_root">Installed %1$s %2$s via root</string>
     <string name="msg_app_update_available">%1$s: %2$s available</string>
     <string name="msg_app_up_to_date">%1$s: up to date</string>
-    <string name="msg_app_latest">%1$s: latest is %2$s</string>
+    <string name="msg_app_latest">%1$s is not installed · Latest: %2$s</string>
     <string name="msg_checked">Checked</string>
     <string name="msg_check_failed">Check failed: %1$s</string>
     <string name="msg_check_failed_short">Check failed</string>
@@ -227,7 +220,7 @@
     <string name="msg_package_unknown">Package name unknown</string>
     <string name="msg_could_not_launch">Could not launch %1$s</string>
     <string name="msg_no_browser">No browser available</string>
-    <string name="msg_open_settings_hint">Open Settings → Apps → ObtainX → Install unknown apps</string>
+    <string name="msg_open_settings_hint">Open Settings → Apps → Obtain-Next → Install unknown apps</string>
     <string name="msg_cannot_open_file">Cannot open the selected file</string>
     <string name="msg_backup_exported">Backup exported · %1$d app(s)</string>
     <string name="msg_export_failed">Export failed: %1$s</string>

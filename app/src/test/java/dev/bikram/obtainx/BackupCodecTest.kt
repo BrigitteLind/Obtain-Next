@@ -5,6 +5,8 @@ import dev.bikram.obtainx.data.BackupCodec
 import dev.bikram.obtainx.data.Settings
 import dev.bikram.obtainx.data.SourceType
 import dev.bikram.obtainx.data.TrackedApp
+import dev.bikram.obtainx.data.UpdateStatus
+import dev.bikram.obtainx.data.uiState
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -37,7 +39,7 @@ class BackupCodecTest {
         val root = JSONObject(encoded)
         assertFalse(root.getJSONObject("settings").has("rootInstall"))
         assertFalse(root.getJSONObject("settings").has("backgroundChecks"))
-        val full = root.getJSONObject("obtainxMiuix").getJSONArray("apps").getJSONObject(0)
+        val full = root.getJSONObject("obtainNext").getJSONArray("apps").getJSONObject(0)
         assertFalse(full.has("category"))
         assertFalse(full.has("categories"))
         assertEquals(app, AppStore.appFromJson(full))
@@ -84,7 +86,7 @@ class BackupCodecTest {
         assertEquals("", restored.author)
         assertEquals(Settings(themeMode = 2), decoded.settings)
         val reencoded = JSONObject(BackupCodec.encode(listOf(restored), Settings()))
-        val full = reencoded.getJSONObject("obtainxMiuix").getJSONArray("apps").getJSONObject(0)
+        val full = reencoded.getJSONObject("obtainNext").getJSONArray("apps").getJSONObject(0)
         assertFalse(full.has("categories"))
         assertFalse(full.has("category"))
         assertFalse(reencoded.getJSONArray("apps").getJSONObject(0).has("categories"))
@@ -136,6 +138,66 @@ class BackupCodecTest {
         assertNull(decoded.latestNotes)
         assertNull(decoded.latestApkUrl)
         assertNull(decoded.packageName)
+    }
+
+    @Test
+    fun missingValuesAreCleanedInLocalStorageAndAllBackupFormats() {
+        for (missing in listOf(JSONObject.NULL, "null", "  NuLL\n", "undefined", "", " \t")) {
+            val row = JSONObject().put("url", app.url)
+                .put("packageName", missing).put("installedVersion", missing).put("latestVersion", missing)
+                .put("skipVersion", missing).put("additionalSettings", JSONObject().put("appId", missing))
+            val records = JSONArray().put(row)
+            val restored = listOf(
+                AppStore.appFromJson(row),
+                BackupCodec.decode(records.toString(), emptyList()).apps.single(),
+                BackupCodec.decode("""{"obtainNext":{"apps":$records}}""", emptyList()).apps.single(),
+                BackupCodec.decode("""{"obtainxMiuix":{"apps":$records}}""", emptyList()).apps.single(),
+            )
+            restored.forEach { item ->
+                assertNull(item.packageName)
+                assertNull(item.installedVersion)
+                assertNull(item.latestVersion)
+                assertNull(item.skipVersion)
+                assertEquals(UpdateStatus.NOT_INSTALLED, item.uiState(emptyMap()).status)
+            }
+        }
+    }
+
+    @Test
+    fun exportsSanitizeVersionsButPreserveFreeFormText() {
+        val item = app.copy(packageName = "null", installedVersion = "NULL", latestVersion = " ",
+            versionRegex = "null", apkFilterRegex = "undefined", latestNotes = "  release notes\n")
+        val root = JSONObject(BackupCodec.encode(listOf(item), Settings()))
+        val full = root.getJSONObject("obtainNext").getJSONArray("apps").getJSONObject(0)
+        val compatible = root.getJSONArray("apps").getJSONObject(0)
+        listOf(full, compatible).forEach { row ->
+            assertTrue(row.isNull("installedVersion"))
+            assertTrue(row.isNull("latestVersion"))
+        }
+        assertTrue(full.isNull("packageName"))
+        assertFalse(JSONObject(compatible.getString("additionalSettings")).has("appId"))
+        listOf(root, root.getJSONArray("apps")).forEach { document ->
+            val restored = BackupCodec.decode(document.toString(), emptyList()).apps.single()
+            assertEquals(item.latestNotes, restored.latestNotes)
+            assertEquals(item.versionRegex, restored.versionRegex)
+            assertEquals(item.apkFilterRegex, restored.apkFilterRegex)
+        }
+    }
+
+    @Test
+    fun restoredVersionIsHistoricalUntilTheDeviceConfirmsInstallation() {
+        val old = """{"obtainxMiuix":{"apps":[{"url":"https://old.example", "packageName":"demo.example",
+            "installedVersion":"1.1", "latestVersion":"1.2"}]}}"""
+        val restored = BackupCodec.decode(old, emptyList()).apps.single()
+        assertEquals("1.1", restored.installedVersion)
+        assertEquals(UpdateStatus.NOT_INSTALLED, restored.uiState(emptyMap()).status)
+        assertEquals(UpdateStatus.NOT_INSTALLED, restored.uiState(mapOf("demo.example" to null)).status)
+        assertEquals(UpdateStatus.UPDATE_AVAILABLE, restored.uiState(mapOf("demo.example" to "1.0")).status)
+        assertEquals(UpdateStatus.UP_TO_DATE, restored.uiState(mapOf("demo.example" to "1.2")).status)
+        val compatible = """[{"url":"https://example.org","installedVersion":"1.1","latestVersion":"1.2"}]"""
+        val unknown = BackupCodec.decode(compatible, emptyList()).apps.single().uiState(emptyMap())
+        assertNull(unknown.installedVersion)
+        assertEquals(UpdateStatus.NOT_INSTALLED, unknown.status)
     }
 
     @Test

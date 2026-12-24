@@ -8,7 +8,6 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bikram.obtainx.data.AppRelease
-import dev.bikram.obtainx.data.AppSort
 import dev.bikram.obtainx.data.AppStore
 import dev.bikram.obtainx.data.AppStrings
 import dev.bikram.obtainx.data.AppUiState
@@ -22,6 +21,7 @@ import dev.bikram.obtainx.data.InstallMethod
 import dev.bikram.obtainx.data.InstalledIconCache
 import dev.bikram.obtainx.data.Installer
 import dev.bikram.obtainx.data.InstallerOption
+import dev.bikram.obtainx.data.PermissionHelper
 import dev.bikram.obtainx.data.RootInstaller
 import dev.bikram.obtainx.data.RootResult
 import dev.bikram.obtainx.data.Settings
@@ -35,6 +35,8 @@ import dev.bikram.obtainx.data.UpdateStatus
 import dev.bikram.obtainx.data.UpdateWorker
 import dev.bikram.obtainx.data.canInstall
 import dev.bikram.obtainx.data.checkInOrder
+import dev.bikram.obtainx.data.cleanTextOrNull
+import dev.bikram.obtainx.data.installedVersionOf
 import dev.bikram.obtainx.data.sameSourceAs
 import dev.bikram.obtainx.data.sortApps
 import dev.bikram.obtainx.data.uiState
@@ -80,6 +82,9 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     val apps: StateFlow<List<TrackedApp>> = store.apps
     val settings: StateFlow<Settings> = store.settings
+    internal val permissions = PermissionHelper(app, viewModelScope) {
+        updateSettings { it.copy(backgroundChecks = true) }
+    }
 
     val downloadProgress: StateFlow<Map<String, Float>> = installer.progress
     val downloading: StateFlow<Set<String>> = installer.downloading
@@ -108,10 +113,10 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         requestPermission = { id -> _events.trySend(UiEvent.RequestInstallPermission(id)) },
     )
 
-    /** Apps merged with live install state and ordered by the persisted [Settings.sortMode]. */
+    /** Apps merged with live install state and ordered by the fixed home-list order. */
     val appStates: StateFlow<List<AppUiState>> =
-        combine(store.apps, installedVersions, store.settings) { list, versions, settings ->
-            sortApps(list.map { it.uiState(versions) }, AppSort.fromId(settings.sortMode))
+        combine(store.apps, installedVersions) { list, versions ->
+            sortApps(list.map { it.uiState(versions) })
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -146,15 +151,8 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshInstalledVersions() {
         val pm = getApplication<Application>().packageManager
-        val map = HashMap<String, String?>()
-        store.apps.value.forEach { app ->
-            val pkg = app.packageName ?: return@forEach
-            map[pkg] = runCatching {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(pkg, 0).versionName
-            }.getOrNull()
-        }
-        installedVersions.value = map
+        installedVersions.value = store.apps.value.mapNotNull { cleanTextOrNull(it.packageName) }
+            .distinct().associateWith(pm::installedVersionOf)
     }
 
     fun refreshRootState() {
@@ -183,6 +181,8 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onAppResume() {
+        // Also runs on return from notification and OEM app-list permission settings.
+        permissions.refresh()
         refreshInstalledVersions()
         InstalledIconCache.clear()
         refreshShizukuState()
@@ -203,7 +203,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             is InstallEvent.Success -> {
                 store.update(event.appId) { app ->
                     app.copy(
-                        installedVersion = event.version.ifBlank { app.latestVersion },
+                        installedVersion = cleanTextOrNull(event.version) ?: cleanTextOrNull(app.latestVersion),
                         lastError = null,
                     )
                 }
@@ -215,7 +215,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                     event.viaShizuku -> R.string.msg_installed_via_shizuku
                     else -> R.string.msg_installed
                 }
-                _messages.tryEmit(AppStrings.get(template, name, event.version).trim())
+                _messages.tryEmit(AppStrings.get(template, name, cleanTextOrNull(event.version).orEmpty()).trim())
             }
 
             is InstallEvent.HandedOff -> {
@@ -280,7 +280,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             if (silent) return@launch
             val msg = if (error != null) AppStrings.get(R.string.msg_check_failed, error) else {
                 val name = updated.name
-                val latest = updated.latestVersion.orEmpty()
+                val latest = updated.latestVersion ?: AppStrings.get(R.string.unknown)
                 when (updated.uiState(installedVersions.value).status) {
                     UpdateStatus.UPDATE_AVAILABLE -> AppStrings.get(R.string.msg_app_update_available, name, latest)
                     UpdateStatus.UP_TO_DATE -> AppStrings.get(R.string.msg_app_up_to_date, name)
@@ -334,7 +334,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             when (val event = coordinator.install(app.id, batch)) {
                 is InstallEvent.Success -> installed++
                 is InstallEvent.HandedOff -> {
-                    // The chooser now covers ObtainX; starting another background activity would
+                    // The chooser now covers Obtain-Next; starting another background activity would
                     // be blocked on modern Android, so stop the batch until the user returns.
                     handedOff = app.name
                     break

@@ -120,7 +120,7 @@ fun BackupContent(
                             summary = stringResource(R.string.export_backup_summary),
                             onClick = {
                                 val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                exportLauncher.launch("obtainx-backup-$stamp.json")
+                                exportLauncher.launch("obtain-next-backup-$stamp.json")
                             },
                         )
                     },

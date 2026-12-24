@@ -1,5 +1,13 @@
 package dev.bikram.obtainx.data
 
+/**
+ * Some exporters stringify missing values. Only use this for identifiers, versions and
+ * links, not free-form fields such as regexes or release notes where "null" is valid.
+ */
+internal fun cleanTextOrNull(raw: String?): String? = raw?.trim()?.takeUnless {
+    it.isEmpty() || it.equals("null", ignoreCase = true) || it.equals("undefined", ignoreCase = true)
+}
+
 /** Where an app's updates come from. */
 enum class SourceType(val label: String, val short: String) {
     GITHUB("GitHub Releases", "GitHub"),
@@ -25,6 +33,7 @@ data class TrackedApp(
     val latestReleaseDate: String? = null,
     val latestApkSize: Long? = null,
     val iconUrl: String? = null,
+    /** Historical backup metadata only. Never use as evidence of a local installation. */
     val installedVersion: String? = null,
     val includePrereleases: Boolean = false,
     val versionRegex: String? = null,
@@ -72,8 +81,16 @@ data class Settings(
     val language: String = "system",
     /** Opt in on this device only; never restored from an imported file. */
     val backgroundChecks: Boolean = false,
-    /** Home list ordering; see [AppSort]. Unknown stored values fall back to [AppSort.DEFAULT]. */
-    val sortMode: String = AppSort.DEFAULT.id,
+    /** Appearance: use the bottom navigation bar instead of the navigation rail on wide screens. */
+    val wideScreenBottomBar: Boolean = false,
+    /** Appearance: show a badge on the navigation entry when updates are available. */
+    val showUpdateBadge: Boolean = true,
+    /** Appearance: progressively blur the home top bar while scrolling (needs [blurEnabled]). */
+    val topBarBlur: Boolean = true,
+    /** Appearance: expand the home top bar title and collapse it as the list scrolls. */
+    val topBarExpandable: Boolean = true,
+    /** Appearance: use denser app cards on the home list. */
+    val cardCompact: Boolean = false,
 )
 
 /** Supported APK installation backends. */

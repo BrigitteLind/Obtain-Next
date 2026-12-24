@@ -1,5 +1,14 @@
 # 版本记录
 
+## Obtain-Next v4（versionCode 30001）— 2026-12-24
+
+- **更名与版本号**：项目由 ObtainX-Miuix 更名为 Obtain-Next，`versionName` 递增至 `v4`、`versionCode` 递增至 `30001`（支持覆盖安装 v3）。`settings.gradle.kts` 的 `rootProject.name`、应用名与界面文案（中/英）、主题样式（`Theme.ObtainNext` / `BaseTheme.ObtainNext`）、备份默认文件名（`obtain-next-backup-*.json`）、Release 脚本输出名与 `HttpClient.USER_AGENT`（`Obtain-Next/v4`）同步更新；上游 ObtainX 链接与说明保留。
+- **兼容**：包名 `dev.bikram.obtainx`、SharedPreferences 名 `obtainx_store` 及键名不变；备份写入新的全量段 `obtainNext`，保留 Obtainium 兼容段，并继续读取旧备份中的 `obtainxMiuix` 段；旧设置/备份中的 `sortMode` 被忽略。
+- **权限引导**：声明 `QUERY_ALL_PACKAGES` 并新增新安装设备首次权限引导弹窗及设置页常驻权限管理入口，覆盖通知权限（Android 13+ 动态申请与系统/渠道设置回退）和读取已安装应用权限检测与 MIUI/HyperOS「获取应用列表」授权引导，返回前台自动刷新应用列表。
+- **未安装应用误报更新修复**：字面量 `null` / `undefined` / 空白不再被当作版本号或包名（`cleanTextOrNull`）；应用状态只信任实时 `PackageManager` 查询结果，不再在缺少包名时回退到备份里陈旧的 `installedVersion`；无实时已装版本时固定判定为未安装，绝不显示更新或触发更新通知。导入备份、刷新已装版本、安装成功回调与版本比较路径统一清洗。
+- **独立外观设置页**：设置页「外观」改为独立二级页面，汇总主题、语言、毛玻璃模糊总开关，并新增 `wideScreenBottomBar=false`（宽屏悬浮底栏）、`showUpdateBadge=true`（更新红色角标）、`topBarBlur=true`（顶栏渐进模糊）、`topBarExpandable=true`（主页大标题展开）、`cardCompact=false`（紧凑卡片）等即时生效的 Miuix 组件微调项；删除 `sortMode`。
+- **主页列表与顶栏模糊**：移除排序按钮、排序条与排序对话框，固定排序为「置顶 → 有更新 → 已安装 → 未安装」（组内按名称忽略大小写稳定排序），并改用全屏背板与共享 `contentPadding` 恢复顶栏 Miuix 渐进模糊。
+
 ## v3（versionCode 30000）— 2026-12-24
 
 - **状态**：基于 2.37.0-miuix（23701）源码基线完成的 v3 更新
@@ -70,5 +79,6 @@
 
 | 日期 | versionName | versionCode | 说明 |
 | --- | --- | --- | --- |
+| 2026-12-24 | v4 | 30001 | 更名为 Obtain-Next、完善首次权限引导、修复未安装应用 null 误报更新、新增独立外观设置页与 Miuix 微调、去除排序并恢复顶栏渐进模糊 |
 | 2026-12-24 | v3 | 30000 | 版本号更新到 v3、去除 Monet 调色、安装方式可选 Shizuku/第三方安装器、主页排序并删除文件夹分组 |
 | 2026-12-24 | 2.37.0-miuix | 23701 | 源码基线首次入库（本文件） |

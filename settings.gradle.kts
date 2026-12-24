@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ObtainX"
+rootProject.name = "Obtain-Next"
 include(":app")

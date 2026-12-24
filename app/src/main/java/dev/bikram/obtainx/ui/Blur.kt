@@ -3,9 +3,6 @@ package dev.bikram.obtainx.ui
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.State
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
@@ -16,6 +13,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Global switch for glass blur; mirrors `Settings.blurEnabled`. */
 val LocalBlurEnabled = staticCompositionLocalOf { true }
+
+/** The progressive band can be disabled without disabling glass on buttons and dialogs. */
+val LocalTopBarBlur = staticCompositionLocalOf { true }
 
 /** Backdrop of the current top bar, sampled by [AdaptiveTopAppBar]. */
 val LocalTopAppBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
@@ -29,10 +29,6 @@ fun rememberBlurBackdrop(enabled: Boolean = LocalBlurEnabled.current): LayerBack
     if (!enabled || !isRuntimeShaderSupported()) return null
     return rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
 }
-
-@Composable
-fun rememberBlurEnabled(): State<Boolean> =
-    rememberUpdatedState(LocalBlurEnabled.current && isRuntimeShaderSupported())
 
 /**
  * Provides [LocalPageBackdrop] for the whole page so overlays (dialogs, dropdowns, search)
@@ -66,10 +62,10 @@ fun PageBackdropBox(
 @Composable
 fun BlurredBar(
     backdrop: LayerBackdrop?,
-    blurActive: Boolean = rememberBlurEnabled().value,
+    blurActive: Boolean = LocalBlurEnabled.current,
     content: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalTopAppBarBackdrop provides backdrop) {
+    CompositionLocalProvider(LocalTopAppBarBackdrop provides backdrop.takeIf { blurActive }) {
         Box { content() }
     }
 }

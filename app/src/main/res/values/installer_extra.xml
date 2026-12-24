@@ -1,5 +1,5 @@
 <resources>
-    <string name="install_permission_denied">ObtainX does not have permission to install unknown apps</string>
+    <string name="install_permission_denied">Obtain-Next does not have permission to install unknown apps</string>
     <string name="install_permission_timeout">Timed out waiting for permission. Check Settings and try again.</string>
     <string name="install_result_timeout">Timed out waiting for the system installer. Check whether the app was installed before retrying.</string>
     <string name="install_no_confirmation">Could not open the system installation prompt</string>
@@ -7,13 +7,13 @@
     <string name="install_target_changed">The app was removed or its update changed. Check for updates again.</string>
     <string name="install_package_mismatch">The APK package name does not match this app</string>
     <string name="install_download_io">Check your connection and free storage space. %1$s</string>
-    <string name="install_shizuku_unavailable">Shizuku is not ready. Open Shizuku, start the service and grant ObtainX permission, or choose another install method in Settings.</string>
+    <string name="install_shizuku_unavailable">Shizuku is not ready. Open Shizuku, start the service and grant Obtain-Next permission, or choose another install method in Settings.</string>
     <string name="install_shizuku_failed">Shizuku install failed: %1$s</string>
     <string name="install_handoff_failed">Could not prepare the APK for the installer: %1$s</string>
     <string name="install_no_third_party_app">No third-party installer could open this APK. Install one (for example SAI) or choose another install method.</string>
     <string name="msg_installed_via_shizuku">Installed %1$s %2$s via Shizuku</string>
-    <string name="msg_install_handed_off">%1$s was handed to the third-party installer. Return to ObtainX after installing to refresh the status.</string>
-    <string name="msg_batch_handed_off">Update paused: %1$s was handed to the third-party installer. Return to ObtainX after installing, then update the remaining apps.</string>
+    <string name="msg_install_handed_off">%1$s was handed to the third-party installer. Return to Obtain-Next after installing to refresh the status.</string>
+    <string name="msg_batch_handed_off">Update paused: %1$s was handed to the third-party installer. Return to Obtain-Next after installing, then update the remaining apps.</string>
     <string name="msg_uninstalled_via_shizuku">Uninstalled %1$s via Shizuku</string>
     <string name="msg_shizuku_uninstall_failed">Shizuku uninstall failed: %1$s</string>
     <string name="setting_install_method_title">Install method</string>

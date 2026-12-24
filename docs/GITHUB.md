@@ -1,10 +1,10 @@
-# GitHub 提交与日常协作指南
+# Obtain-Next · GitHub 提交与日常协作指南
 
 本文档面向本机维护者，说明如何把本仓库首次推送到 GitHub，以及以后每次修改如何提交、打标签和发布。
 
 ## 0. 仓库与安全边界
 
-- 仓库根目录：`ObtainX-Miuix-23701-source/`，主分支 `main`。
+- 以下示例使用仓库名 `Obtain-Next`，主分支 `main`；已有工作树可继续使用原目录名，请在实际仓库根目录执行命令。
 - 以下内容已被 `.gitignore` 忽略，**永远不要入库**：
   - `signing/`、`*.jks`、`*.keystore`、`*.p12`、`*.pfx`
   - `keystore.properties`、`local.properties`、`.env*`
@@ -23,7 +23,7 @@ git ls-files | grep -Ei 'signing/|\.jks$|keystore\.properties|local\.properties|
 
 打开 <https://github.com/new>：
 
-- Repository name 例如 `ObtainX-Miuix`
+- Repository name 例如 `Obtain-Next`
 - 选择 Public 或 Private
 - **不要**勾选 “Add a README file”“Add .gitignore”“Choose a license”（避免和本地首次推送冲突）
 - 点击 Create repository
@@ -40,19 +40,17 @@ ssh -T git@github.com            # 看到 "successfully authenticated" 即可
 ### 1.3 关联远程并首次提交推送
 
 ```bash
-cd ~/Documents/deepseek-harness/progarmmer/ObtainX-Miuix-23701-source
-
 # 关联远程（换成你的 GitHub 用户名和仓库名）
-git remote add origin git@github.com:<你的用户名>/ObtainX-Miuix.git
+git remote add origin git@github.com:<你的用户名>/Obtain-Next.git
 git remote -v
 
-# 检查将要提交的内容（应为 39 项 v3 改动 + scripts/ + docs/GITHUB.md）
+# 检查将要提交的内容
 git status --short
 
 # 提交并推送
 git add -A
-git commit -m "feat: ObtainX-Miuix v3（去 Monet、Shizuku/第三方安装器、主页排序）"
-git tag -a v3 -m "ObtainX-Miuix v3"
+git commit -m "feat: Obtain-Next v3"
+git tag -a v3 -m "Obtain-Next v3"
 git push -u origin main
 git push origin v3
 ```
@@ -66,8 +64,6 @@ git push origin v3
 ## 2. 以后每次修改怎么提交
 
 ```bash
-cd ~/Documents/deepseek-harness/progarmmer/ObtainX-Miuix-23701-source
-
 git status                 # 看改了什么
 git diff                   # 看具体内容
 ./scripts/ship.sh "fix: 修复某个问题"        # 自动 add -A → commit → push
@@ -96,7 +92,7 @@ git push
 
 1. 读取 `keystore.properties` 并注入 `OBTAINX_*` 环境变量；
 2. 执行 `:app:testDebugUnitTest :app:assembleRelease`；
-3. 把签名包复制到仓库上一级目录 `ObtainX-Miuix-<版本>-arm64-v8a-release.apk`；
+3. 把签名包复制到仓库上一级目录 `Obtain-Next-<版本>-arm64-v8a-release.apk`；
 4. 用 `apksigner verify --print-certs` 验证签名。
 
 > 如果换了机器，把 `signing/obtainx-release.jks` 和 `keystore.properties` 从安全备份恢复到仓库根目录即可；不要提交它们。
@@ -104,8 +100,8 @@ git push
 ## 4. 从 GitHub 克隆到新机器
 
 ```bash
-git clone git@github.com:<你的用户名>/ObtainX-Miuix.git
-cd ObtainX-Miuix
+git clone git@github.com:<你的用户名>/Obtain-Next.git
+cd Obtain-Next
 # 恢复签名文件（从安全备份，不要从仓库拉取）
 mkdir -p signing && cp /安全备份/obtainx-release.jks signing/
 cp /安全备份/keystore.properties ./

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permissions_title">应用权限</string>
+    <string name="permissions_summary">管理更新通知和读取已安装应用的权限</string>
+    <string name="permissions_first_run">可以先跳过，随时在「设置 → 应用权限」中调整。</string>
+    <string name="permissions_notification_on">更新通知 · 已开启</string>
+    <string name="permissions_notification_off">更新通知 · 未开启</string>
+    <string name="permissions_notification_channel">更新通知 · 通知渠道已关闭</string>
+    <string name="permissions_notification_reason">开启后台检查后，已安装的应用有新版本时会通知你。</string>
+    <string name="permissions_request_notifications">允许通知</string>
+    <string name="permissions_notification_settings">通知设置</string>
+    <string name="permissions_apps_checking">已安装应用 · 正在检测…</string>
+    <string name="permissions_apps_readable">已安装应用 · 可读取列表</string>
+    <string name="permissions_apps_system_only">已安装应用 · 仅检测到系统应用</string>
+    <string name="permissions_apps_restricted">已安装应用 · 读取受限</string>
+    <string name="permissions_apps_reason">在本机核对跟踪应用的版本。若有遗漏，请检查应用详情中的权限。MIUI / HyperOS 用户可在「其他权限」中允许「获取应用列表」。</string>
+    <string name="permissions_app_details">打开应用详情</string>
+    <string name="permissions_unavailable">请手动前往系统设置 → 应用 → Obtain-Next 调整权限。</string>
+    <string name="permissions_finish">继续，不再提示</string>
+    <string name="permissions_done">完成</string>
+</resources>

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -44,16 +45,20 @@ import dev.bikram.obtainx.data.UpdateStatus
 import dev.bikram.obtainx.data.InstallMethod
 import dev.bikram.obtainx.ui.AddAppContent
 import dev.bikram.obtainx.ui.AppDetailContent
+import dev.bikram.obtainx.ui.AppearanceContent
 import dev.bikram.obtainx.ui.AppListContent
 import dev.bikram.obtainx.ui.AppSymbols
 import dev.bikram.obtainx.ui.BackupContent
 import dev.bikram.obtainx.ui.GlassDialogTextButton
 import dev.bikram.obtainx.ui.LocalBlurEnabled
+import dev.bikram.obtainx.ui.LocalNavigationRail
 import dev.bikram.obtainx.ui.LocalPageBackdrop
+import dev.bikram.obtainx.ui.LocalTopBarBlur
 import dev.bikram.obtainx.ui.LocalTopBarStartInset
 import dev.bikram.obtainx.ui.LocalizedApp
 import dev.bikram.obtainx.ui.ObtainXTheme
 import dev.bikram.obtainx.ui.PageBackdropBox
+import dev.bikram.obtainx.ui.PermissionDialog
 import dev.bikram.obtainx.ui.SettingsContent
 import dev.bikram.obtainx.ui.rememberBlurBackdrop
 import dev.bikram.obtainx.ui.rememberIsWideScreen
@@ -102,6 +107,12 @@ class MainActivity : ComponentActivity() {
 fun ObtainXApp(vm: ObtainXViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
+    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    val selectTab: (Int) -> Unit = { index ->
+        detailId = null
+        appearanceOpen = false
+        tab = index
+    }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -116,7 +127,8 @@ fun ObtainXApp(vm: ObtainXViewModel) {
 
     val updateCount = states.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
     val detailState = detailId?.let { id -> states.find { it.app.id == id } }
-    val wide = rememberIsWideScreen()
+    val useRail = rememberIsWideScreen() && !settings.wideScreenBottomBar
+    val showBottomBar = !useRail && detailState == null
 
     val appsLabel = stringResource(R.string.nav_apps)
     val addLabel = stringResource(R.string.nav_add)
@@ -171,29 +183,23 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     }
 
     BackHandler(enabled = detailId != null) { detailId = null }
-    BackHandler(enabled = detailId == null && tab != 0) { tab = 0 }
+    BackHandler(enabled = detailId == null && !appearanceOpen && tab != 0) { tab = 0 }
 
     val railState = rememberGlassNavigationRailState(initialExpanded = true)
-    val sidebarBackdrop = rememberBlurBackdrop()
-    val bottomBarBackdrop = rememberBlurBackdrop()
     val colors = MiuixTheme.colorScheme
-    val badgeText = if (updateCount > 99) "99+" else updateCount.toString()
-    val glassItems = remember(appsLabel, addLabel, backupLabel, settingsLabel, updateCount) {
+    val badgeText = when {
+        !settings.showUpdateBadge || updateCount == 0 -> null
+        updateCount > 99 -> "99+"
+        else -> updateCount.toString()
+    }
+    val glassItems = remember(appsLabel, addLabel, backupLabel, settingsLabel, badgeText) {
         listOf(
             GlassNavigationItem(
                 icon = AppSymbols.GridView,
                 label = appsLabel,
                 contentDescription = appsLabel,
-                badge = if (updateCount > 0) {
-                    {
-                        Badge {
-                            Text(
-                                text = badgeText,
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colors.onPrimary,
-                            )
-                        }
-                    }
+                badge = if (badgeText != null) {
+                    { Badge { Text(text = badgeText) } }
                 } else {
                     null
                 },
@@ -205,7 +211,13 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     }
 
     val shaderSupported = remember { isRuntimeShaderSupported() }
-    CompositionLocalProvider(LocalBlurEnabled provides (settings.blurEnabled && shaderSupported)) {
+    CompositionLocalProvider(
+        LocalBlurEnabled provides (settings.blurEnabled && shaderSupported),
+        LocalTopBarBlur provides settings.topBarBlur,
+    ) {
+        // Only one navigation surface is visible. Create its sampling layer under the master
+        // blur switch so changing the switch also affects the rail and floating bar.
+        val navigationBackdrop = if (useRail || showBottomBar) rememberBlurBackdrop() else null
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -216,16 +228,16 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
-                    if (!wide && detailState == null) {
-                        GlassNavigationBar(
-                            items = glassItems,
-                            selectedIndex = tab,
-                            onSelect = { tab = it },
-                            backdrop = bottomBarBackdrop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp),
-                        )
+                    if (showBottomBar) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                            GlassNavigationBar(
+                                items = glassItems,
+                                selectedIndex = tab,
+                                onSelect = selectTab,
+                                backdrop = navigationBackdrop,
+                                modifier = Modifier.widthIn(max = 520.dp).padding(horizontal = 24.dp),
+                            )
+                        }
                     }
                 },
                 snackbarHost = { SnackbarHost(state = snackbarHostState) },
@@ -235,15 +247,17 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                 PageBackdropBox(modifier = Modifier.fillMaxSize()) {
                     val report by vm.report.collectAsStateWithLifecycle()
                     UpdateReportDialog(report, vm::dismissReport)
+                    PermissionDialog(vm)
                     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val pageBottomPadding = if (wide || detailState != null) {
-                        navBottomInset
-                    } else {
+                    val pageBottomPadding = if (showBottomBar) {
                         innerPadding.calculateBottomPadding()
+                    } else {
+                        navBottomInset
                     }
                     CompositionLocalProvider(
+                        LocalNavigationRail provides if (useRail) railState else null,
                         LocalTopBarStartInset provides {
-                            if (wide) {
+                            if (useRail) {
                                 (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) * railState.progress
                             } else {
                                 0.dp
@@ -254,15 +268,8 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(
-                                    if (bottomBarBackdrop != null && !wide) {
-                                        Modifier.layerBackdrop(bottomBarBackdrop)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .then(
-                                    if (sidebarBackdrop != null && wide) {
-                                        Modifier.layerBackdrop(sidebarBackdrop)
+                                    if (navigationBackdrop != null) {
+                                        Modifier.layerBackdrop(navigationBackdrop)
                                     } else {
                                         Modifier
                                     },
@@ -281,6 +288,13 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                     bottomPadding = pageBottomPadding,
                                     onBack = { detailId = null },
                                 )
+                            } else if (appearanceOpen) {
+                                AppearanceContent(
+                                    vm = vm,
+                                    settings = settings,
+                                    bottomPadding = pageBottomPadding,
+                                    onBack = { appearanceOpen = false },
+                                )
                             } else {
                                 when (tab) {
                                     0 -> AppListContent(
@@ -290,6 +304,8 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                         downloading = downloading,
                                         progress = progress,
                                         busyInstalling = busyInstalling,
+                                        topBarExpandable = settings.topBarExpandable,
+                                        cardCompact = settings.cardCompact,
                                         bottomPadding = pageBottomPadding,
                                         onOpenDetail = { id -> detailId = id },
                                         onGoAdd = { tab = 1 },
@@ -313,20 +329,18 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                         settings = settings,
                                         rootAvailable = rootAvailable,
                                         bottomPadding = pageBottomPadding,
+                                        onOpenAppearance = { appearanceOpen = true },
                                     )
                                 }
                             }
                         }
                     }
-                    if (wide) {
+                    if (useRail) {
                         GlassNavigationRail(
                             items = glassItems,
                             selectedIndex = if (detailState == null) tab else -1,
-                            onSelect = { index ->
-                                detailId = null
-                                tab = index
-                            },
-                            backdrop = sidebarBackdrop,
+                            onSelect = selectTab,
+                            backdrop = navigationBackdrop,
                             state = railState,
                             modifier = Modifier.align(Alignment.TopStart),
                             expandContentDescription = expandRailLabel,

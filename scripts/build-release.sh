@@ -31,7 +31,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
 
 version="$(grep -oE 'versionName = "[^"]+"' app/build.gradle.kts | head -1 | cut -d'"' -f2)"
-out="../ObtainX-Miuix-${version}-arm64-v8a-release.apk"
+out="../Obtain-Next-${version}-arm64-v8a-release.apk"
 cp app/build/outputs/apk/release/app-release.apk "$out"
 echo "已生成正式签名包: $out"
 shasum -a 256 "$out"

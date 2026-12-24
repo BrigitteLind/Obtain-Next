@@ -4,7 +4,7 @@
     <string name="background_summary">联网时约每 12 小时检查一次，已安装的应用有更新时通知你</string>
     <string name="background_blocked">检查已暂停，允许通知后可恢复。</string>
     <string name="background_allow">允许更新通知</string>
-    <string name="background_permission_summary">请在系统设置中允许通知，以便 ObtainX 在已安装的应用有更新时提醒你。</string>
+    <string name="background_permission_summary">请在系统设置中允许通知，以便 Obtain-Next 在已安装的应用有更新时提醒你。</string>
     <string name="background_open_settings">打开设置</string>
     <string name="background_channel">应用更新</string>
     <string name="token_title">GitHub 访问令牌</string>

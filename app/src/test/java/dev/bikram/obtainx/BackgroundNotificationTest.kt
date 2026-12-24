@@ -24,9 +24,11 @@ class BackgroundNotificationTest {
     }
 
     @Test fun requiresLiveInstalledVersionEvenIfACachedVersionExists() {
-        assertFalse(app.shouldNotify(null, null))
-        assertFalse(app.shouldNotify(" ", null))
-        assertFalse(app.copy(packageName = null).shouldNotify("1.0", null))
+        for (missing in listOf(null, "", " ", "null", " NuLL ", "undefined")) {
+            assertFalse(app.shouldNotify(missing, null))
+            assertFalse(app.copy(packageName = missing).shouldNotify("1.0", null))
+            assertFalse(app.copy(latestVersion = missing).shouldNotify("1.0", null))
+        }
     }
 
     @Test fun ignoresErrorsSkipsAndNonUpdates() {
@@ -40,6 +42,7 @@ class BackgroundNotificationTest {
     @Test fun notifiesOncePerVersion() {
         assertTrue(app.shouldNotify("1.0", null))
         assertFalse(app.shouldNotify("1.0", "2.0"))
+        assertFalse(app.shouldNotify("1.0", " 2.0 "))
         assertTrue(app.copy(latestVersion = "2.1").shouldNotify("1.0", "2.0"))
     }
 }

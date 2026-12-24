@@ -112,19 +112,19 @@ class AppStore private constructor(context: Context) {
             put("sourceType", a.sourceType.name)
             put("name", a.name)
             put("author", a.author)
-            put("packageName", a.packageName ?: JSONObject.NULL)
-            put("latestVersion", a.latestVersion ?: JSONObject.NULL)
+            put("packageName", cleanTextOrNull(a.packageName) ?: JSONObject.NULL)
+            put("latestVersion", cleanTextOrNull(a.latestVersion) ?: JSONObject.NULL)
             put("latestVersionCode", a.latestVersionCode ?: JSONObject.NULL)
-            put("latestApkUrl", a.latestApkUrl ?: JSONObject.NULL)
+            put("latestApkUrl", cleanTextOrNull(a.latestApkUrl) ?: JSONObject.NULL)
             put("latestNotes", a.latestNotes ?: JSONObject.NULL)
             put("latestReleaseDate", a.latestReleaseDate ?: JSONObject.NULL)
             put("latestApkSize", a.latestApkSize ?: JSONObject.NULL)
             put("iconUrl", a.iconUrl ?: JSONObject.NULL)
-            put("installedVersion", a.installedVersion ?: JSONObject.NULL)
+            put("installedVersion", cleanTextOrNull(a.installedVersion) ?: JSONObject.NULL)
             put("includePrereleases", a.includePrereleases)
             put("versionRegex", a.versionRegex ?: JSONObject.NULL)
             put("apkFilterRegex", a.apkFilterRegex ?: JSONObject.NULL)
-            put("skipVersion", a.skipVersion ?: JSONObject.NULL)
+            put("skipVersion", cleanTextOrNull(a.skipVersion) ?: JSONObject.NULL)
             put("pinned", a.pinned)
             put("addedAt", a.addedAt)
             put("lastCheckedAt", a.lastCheckedAt ?: JSONObject.NULL)
@@ -145,19 +145,19 @@ class AppStore private constructor(context: Context) {
             }.getOrDefault(SourceType.HTML),
             name = o.strOrNull("name") ?: o.strOrNull("url").orEmpty(),
             author = o.strOrNull("author").orEmpty(),
-            packageName = o.strOrNull("packageName"),
-            latestVersion = o.strOrNull("latestVersion"),
+            packageName = cleanTextOrNull(o.strOrNull("packageName")),
+            latestVersion = cleanTextOrNull(o.strOrNull("latestVersion")),
             latestVersionCode = o.longOrNull("latestVersionCode"),
-            latestApkUrl = o.strOrNull("latestApkUrl"),
+            latestApkUrl = cleanTextOrNull(o.strOrNull("latestApkUrl")),
             latestNotes = o.strOrNull("latestNotes"),
             latestReleaseDate = o.strOrNull("latestReleaseDate"),
             latestApkSize = o.longOrNull("latestApkSize"),
-            iconUrl = o.strOrNull("iconUrl"),
-            installedVersion = o.strOrNull("installedVersion"),
+            iconUrl = cleanTextOrNull(o.strOrNull("iconUrl")),
+            installedVersion = cleanTextOrNull(o.strOrNull("installedVersion")),
             includePrereleases = o.optBoolean("includePrereleases", false),
             versionRegex = o.strOrNull("versionRegex"),
             apkFilterRegex = o.strOrNull("apkFilterRegex"),
-            skipVersion = o.strOrNull("skipVersion"),
+            skipVersion = cleanTextOrNull(o.strOrNull("skipVersion")),
             pinned = o.optBoolean("pinned", false),
             addedAt = o.optLong("addedAt", System.currentTimeMillis()),
             lastCheckedAt = o.longOrNull("lastCheckedAt"),
@@ -178,7 +178,11 @@ class AppStore private constructor(context: Context) {
             put("backgroundChecks", s.backgroundChecks)
             put("blurEnabled", s.blurEnabled)
             put("language", AppStrings.normalizeLanguage(s.language))
-            put("sortMode", AppSort.fromId(s.sortMode).id)
+            put("wideScreenBottomBar", s.wideScreenBottomBar)
+            put("showUpdateBadge", s.showUpdateBadge)
+            put("topBarBlur", s.topBarBlur)
+            put("topBarExpandable", s.topBarExpandable)
+            put("cardCompact", s.cardCompact)
         }
 
         /** Maps legacy Monet theme modes (3/4/5) to follow-system/light/dark and drops unknown values. */
@@ -198,22 +202,21 @@ class AppStore private constructor(context: Context) {
             } else {
                 InstallMethod.SYSTEM
             }
-            val preferredInstaller = if (o.has("thirdPartyInstallerPackage") && !o.isNull("thirdPartyInstallerPackage")) {
-                o.optString("thirdPartyInstallerPackage").trim().ifEmpty { null }
-            } else {
-                null
-            }
             return Settings(
                 themeMode = normalizeThemeMode(o.optInt("themeMode", 0)),
                 checkOnLaunch = o.optBoolean("checkOnLaunch", true),
                 includePrereleasesDefault = o.optBoolean("includePrereleasesDefault", false),
                 rootInstall = method == InstallMethod.ROOT,
                 installMethod = method.id,
-                thirdPartyInstallerPackage = preferredInstaller,
+                thirdPartyInstallerPackage = cleanTextOrNull(o.strOrNull("thirdPartyInstallerPackage")),
                 backgroundChecks = o.optBoolean("backgroundChecks", false),
                 blurEnabled = o.optBoolean("blurEnabled", true),
                 language = AppStrings.normalizeLanguage(o.optString("language", "system")),
-                sortMode = AppSort.fromId(o.optString("sortMode", AppSort.DEFAULT.id)).id,
+                wideScreenBottomBar = o.optBoolean("wideScreenBottomBar", false),
+                showUpdateBadge = o.optBoolean("showUpdateBadge", true),
+                topBarBlur = o.optBoolean("topBarBlur", true),
+                topBarExpandable = o.optBoolean("topBarExpandable", true),
+                cardCompact = o.optBoolean("cardCompact", false),
             )
         }
     }

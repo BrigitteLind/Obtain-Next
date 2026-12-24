@@ -68,7 +68,7 @@ class InstallCoordinator(
                 if (!app.packageName.isNullOrBlank() && app.packageName != archive.packageName) {
                     return@withDownload failed(app.id, R.string.install_package_mismatch)
                 }
-                val version = archive.versionName?.takeIf { it.isNotBlank() } ?: app.latestVersion.orEmpty()
+                val version = cleanTextOrNull(archive.versionName) ?: cleanTextOrNull(app.latestVersion).orEmpty()
                 val event = installDownloaded(app, version, file, batch)
                 if (event is InstallEvent.Success || event is InstallEvent.HandedOff) {
                     store.update(app.id) { it.copy(packageName = archive.packageName) }

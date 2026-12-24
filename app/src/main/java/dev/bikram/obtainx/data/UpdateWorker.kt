@@ -1,13 +1,10 @@
 package dev.bikram.obtainx.data
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -67,16 +64,8 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         val pending = linkedMapOf<String, TrackedApp>()
         for ((app, error) in results) {
             if (error != null || current[app.id] != app) continue
-            val pkg = app.packageName?.takeIf { it.isNotBlank() } ?: continue
-            // Never substitute a cached installedVersion: the package may have been removed.
-            @Suppress("DEPRECATION")
-            val installed = try {
-                context.packageManager.getPackageInfo(pkg, 0).versionName
-            } catch (_: PackageManager.NameNotFoundException) {
-                null
-            } catch (_: SecurityException) {
-                null
-            }
+            val pkg = cleanTextOrNull(app.packageName) ?: continue
+            val installed = context.packageManager.installedVersionOf(pkg)
             if (app.shouldNotify(installed, history.getString(pkg, null))) pending[pkg] = app
         }
         ensureActive()
@@ -141,17 +130,10 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             work.enqueueUniquePeriodicWork(UNIQUE_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
-        internal fun canNotify(context: Context): Boolean {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) return false
-            val manager = context.getSystemService(NotificationManager::class.java) ?: return false
-            return manager.areNotificationsEnabled() &&
-                manager.getNotificationChannel(CHANNEL_ID)?.importance != NotificationManager.IMPORTANCE_NONE
-        }
+        internal fun canNotify(context: Context): Boolean = notificationAccess(context) == NotificationAccess.ALLOWED
     }
 }
 
 internal fun TrackedApp.shouldNotify(installed: String?, lastNotified: String?): Boolean =
-    !packageName.isNullOrBlank() && !installed.isNullOrBlank() && lastError == null &&
-        latestVersion != lastNotified && updateStatus(installed) == UpdateStatus.UPDATE_AVAILABLE
+    lastError == null && cleanTextOrNull(latestVersion) != cleanTextOrNull(lastNotified) &&
+        updateStatus(installed) == UpdateStatus.UPDATE_AVAILABLE

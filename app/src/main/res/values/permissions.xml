@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="permissions_title">App permissions</string>
+    <string name="permissions_summary">Manage update notifications and access to installed apps</string>
+    <string name="permissions_first_run">You can skip this and return to Settings → App permissions at any time.</string>
+    <string name="permissions_notification_on">Update notifications · On</string>
+    <string name="permissions_notification_off">Update notifications · Off</string>
+    <string name="permissions_notification_channel">Update notifications · Channel off</string>
+    <string name="permissions_notification_reason">Get notified about new versions of installed apps when background checks are on.</string>
+    <string name="permissions_request_notifications">Allow notifications</string>
+    <string name="permissions_notification_settings">Notification settings</string>
+    <string name="permissions_apps_checking">Installed apps · Checking…</string>
+    <string name="permissions_apps_readable">Installed apps · List readable</string>
+    <string name="permissions_apps_system_only">Installed apps · Only system apps found</string>
+    <string name="permissions_apps_restricted">Installed apps · Access limited</string>
+    <string name="permissions_apps_reason">Obtain-Next compares versions on this device. If apps are missing, check permissions in App info. On MIUI or HyperOS, allow “Get list of apps” under Other permissions.</string>
+    <string name="permissions_app_details">Open app info</string>
+    <string name="permissions_unavailable">Open system Settings → Apps → Obtain-Next to change permissions manually.</string>
+    <string name="permissions_finish">Continue and don’t ask again</string>
+    <string name="permissions_done">Done</string>
+</resources>

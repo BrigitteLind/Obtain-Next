@@ -1,7 +1,6 @@
 package dev.bikram.obtainx.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -34,10 +33,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.ObtainXViewModel
 import dev.bikram.obtainx.R
-import dev.bikram.obtainx.data.AppSort
 import dev.bikram.obtainx.data.AppUiState
 import dev.bikram.obtainx.data.UpdateStatus
 import top.yukonga.miuix.kmp.basic.Button
@@ -51,7 +48,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
 import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
@@ -67,16 +64,14 @@ fun AppListContent(
     downloading: Set<String>,
     progress: Map<String, Float>,
     busyInstalling: Set<String>,
+    topBarExpandable: Boolean,
+    cardCompact: Boolean,
     bottomPadding: Dp,
     onOpenDetail: (String) -> Unit,
     onGoAdd: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null
-    val settings by vm.settings.collectAsStateWithLifecycle()
-    val sort = AppSort.fromId(settings.sortMode)
-    var showSort by rememberSaveable { mutableStateOf(false) }
     val updateCount = states.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
     val colors = MiuixTheme.colorScheme
 
@@ -89,6 +84,14 @@ fun AppListContent(
         else -> stringResource(R.string.apps_subtitle_ok, states.size)
     }
     val searchLabel = stringResource(R.string.search_hint)
+    val rail = LocalNavigationRail.current
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val searchTopPadding = {
+        if (rail == null) 0.dp else with(GlassNavigationRailDefaults) {
+            val capsuleTop = (Margin - statusBarTop).coerceAtLeast(CollapsedTop)
+            (capsuleTop + CollapsedHeight + 4.dp) * (1f - rail.progress)
+        }
+    }
 
     BackHandler(enabled = searchExpanded) { searchExpanded = false }
 
@@ -98,10 +101,11 @@ fun AppListContent(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 topBar = {
-                    BlurredBar(backdrop = backdrop, blurActive = blurActive) {
+                    BlurredBar(backdrop = backdrop) {
                         AdaptiveTopAppBar(
                             title = stringResource(R.string.apps_title),
                             subtitle = subtitle,
+                            expandable = topBarExpandable,
                             scrollBehavior = scrollBehavior,
                             contentModifier = Modifier.glassSearchBarTransition(
                                 expanded = searchExpanded,
@@ -109,12 +113,6 @@ fun AppListContent(
                                 barAlpha = { barAlpha.value },
                             ),
                             actions = {
-                                TopBarIconButton(
-                                    onClick = { showSort = true },
-                                    icon = AppSymbols.Sort1,
-                                    contentDescription = stringResource(R.string.sort_title),
-                                    enabled = states.isNotEmpty(),
-                                )
                                 TopBarIconButton(
                                     onClick = { searchExpanded = true },
                                     icon = AppSymbols.Search,
@@ -139,42 +137,37 @@ fun AppListContent(
                     }
                 },
             ) { innerPadding ->
-                Column(
+                // Keep the entire scrolling surface behind the bar, including during a pull.
+                // Only the refresh indicator and the first list item need a top offset.
+                val contentPadding = PaddingValues(
+                    top = innerPadding.calculateTopPadding() + 6.dp,
+                    bottom = bottomPadding + 24.dp,
+                )
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = innerPadding.calculateTopPadding()),
+                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+                        .horizontalCutoutPadding(),
                 ) {
-                    if (states.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalCutoutPadding()
-                                .padding(horizontal = 12.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(
-                                text = stringResource(R.string.sort_current, appSortLabel(sort)),
-                                onClick = { showSort = true },
-                                minHeight = 34.dp,
-                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
-                                textStyle = MiuixTheme.textStyles.footnote1,
-                            )
-                        }
-                    }
-
-                    val contentPadding = PaddingValues(top = 6.dp, bottom = bottomPadding + 24.dp)
                     PullToRefresh(
                         isRefreshing = refreshing,
                         onRefresh = { vm.refreshAll() },
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = contentPadding,
+                        refreshTexts = listOf(
+                            stringResource(R.string.refresh_pull),
+                            stringResource(R.string.refresh_release),
+                            stringResource(R.string.refresh_checking),
+                            stringResource(R.string.refresh_finished),
+                        ),
                     ) {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-                                .horizontalCutoutPadding()
                                 .scrollEndHaptic()
                                 .overScrollVertical(scrollBehavior)
                                 .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            overscrollEffect = null,
                             contentPadding = contentPadding,
                         ) {
                             if (states.isEmpty()) {
@@ -185,6 +178,7 @@ fun AppListContent(
                                 items(states, key = { it.app.id }) { state ->
                                     AppCard(
                                         state = state,
+                                        compact = cardCompact,
                                         downloading = downloading.contains(state.app.id),
                                         progress = progress[state.app.id],
                                         busy = busyInstalling.contains(state.app.id),
@@ -222,6 +216,7 @@ fun AppListContent(
                 scrollMaterialThreshold = Dp.Unspecified,
                 modifier = Modifier.fillMaxSize(),
                 horizontalInsetsModifier = Modifier.horizontalCutoutPadding(),
+                searchTopPadding = searchTopPadding,
                 label = searchLabel,
                 blurEnabled = LocalBlurEnabled.current,
                 searchIcon = AppSymbols.Search,
@@ -230,32 +225,13 @@ fun AppListContent(
                 SearchResults(
                     states = states,
                     query = query,
+                    topPadding = statusBarTop + searchTopPadding() + 84.dp,
                     bottomPadding = bottomPadding,
                     onOpen = { id ->
                         searchExpanded = false
                         onOpenDetail(id)
                     },
                 )
-            }
-            GlassDialog(
-                show = showSort,
-                backdrop = LocalPageBackdrop.current,
-                title = stringResource(R.string.sort_title),
-                onDismissRequest = { showSort = false },
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppSort.entries.forEach { mode ->
-                        FilterChip(
-                            text = appSortLabel(mode),
-                            selected = mode == sort,
-                            onClick = {
-                                vm.updateSettings { it.copy(sortMode = mode.id) }
-                                showSort = false
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
             }
         }
     }
@@ -265,6 +241,7 @@ fun AppListContent(
 private fun SearchResults(
     states: List<AppUiState>,
     query: String,
+    topPadding: Dp,
     bottomPadding: Dp,
     onOpen: (String) -> Unit,
 ) {
@@ -283,7 +260,6 @@ private fun SearchResults(
     }
     val listState = rememberLazyListState()
     LaunchedEffect(trimmed) { listState.scrollToItem(0) }
-    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     if (results.isEmpty()) {
         Box(
             modifier = Modifier
@@ -305,7 +281,7 @@ private fun SearchResults(
             .fillMaxSize()
             .horizontalCutoutPadding(),
         contentPadding = PaddingValues(
-            top = statusBarTop + 84.dp,
+            top = topPadding,
             bottom = bottomPadding + 24.dp,
         ),
     ) {
@@ -416,6 +392,7 @@ private fun EmptyState(onGoAdd: () -> Unit) {
 @Composable
 private fun AppCard(
     state: AppUiState,
+    compact: Boolean,
     downloading: Boolean,
     progress: Float?,
     busy: Boolean,
@@ -428,16 +405,16 @@ private fun AppCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp),
+            .padding(bottom = if (compact) 6.dp else 12.dp),
         onClick = onClick,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppIcon(app, 52.dp)
+            if (compact) AppIcon(app, 40.dp, 12.dp) else AppIcon(app)
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -459,18 +436,20 @@ private fun AppCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = listOfNotNull(
-                        app.author.takeIf { it.isNotBlank() },
-                        app.sourceType.localizedShort(),
-                    ).distinct().joinToString(" · "),
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
+                if (!compact) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = listOfNotNull(
+                            app.author.takeIf { it.isNotBlank() },
+                            app.sourceType.localizedShort(),
+                        ).distinct().joinToString(" · "),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.height(if (compact) 2.dp else 6.dp))
 
                 when {
                     downloading -> {

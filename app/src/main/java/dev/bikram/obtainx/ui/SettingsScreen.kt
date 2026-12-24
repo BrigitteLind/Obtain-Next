@@ -1,14 +1,5 @@
 package dev.bikram.obtainx.ui
 
-import android.Manifest
-import android.app.NotificationManager
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings as AndroidSettings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -33,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -43,12 +33,9 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.ObtainXViewModel
 import dev.bikram.obtainx.R
-import dev.bikram.obtainx.data.AppLanguageTags
-import dev.bikram.obtainx.data.AppStore
 import dev.bikram.obtainx.data.InstallMethod
-import dev.bikram.obtainx.data.LANGUAGE_SYSTEM
+import dev.bikram.obtainx.data.NotificationAccess
 import dev.bikram.obtainx.data.Settings
-import dev.bikram.obtainx.data.UpdateWorker
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -57,7 +44,6 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -69,16 +55,13 @@ fun SettingsContent(
     settings: Settings,
     rootAvailable: Boolean?,
     bottomPadding: Dp,
+    onOpenAppearance: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val blurActive = backdrop != null
-    val shaderSupported = remember { isRuntimeShaderSupported() }
     val pageBackdrop = LocalPageBackdrop.current
 
-    val themeOptions = themeModeLabels()
-    val languageOptions = appLanguageLabels()
     val shizukuStatus by vm.shizukuStatus.collectAsStateWithLifecycle()
     val thirdPartyInstallers by vm.thirdPartyInstallers.collectAsStateWithLifecycle()
     val installMethod = InstallMethod.fromId(settings.installMethod)
@@ -108,25 +91,12 @@ fun SettingsContent(
     } ?: 0
     val hasToken by vm.hasGitHubToken.collectAsStateWithLifecycle()
     var showToken by remember { mutableStateOf(false) }
-    val context = LocalContext.current
-    var canNotify by remember(context) { mutableStateOf(UpdateWorker.canNotify(context)) }
-    var showPermissionHelp by remember { mutableStateOf(false) }
-    LifecycleResumeEffect(context) {
-        canNotify = UpdateWorker.canNotify(context)
+    val permissionState by vm.permissions.state.collectAsStateWithLifecycle()
+    val canNotify = permissionState.notifications == NotificationAccess.ALLOWED
+    LifecycleResumeEffect(vm) {
         vm.refreshShizukuState()
         vm.refreshThirdPartyInstallers()
         onPauseOrDispose { }
-    }
-    fun enableIfAllowed() {
-        canNotify = UpdateWorker.canNotify(context)
-        if (canNotify) vm.updateSettings { it.copy(backgroundChecks = true) }
-    }
-    val requestNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        enableIfAllowed()
-        showPermissionHelp = !canNotify
-    }
-    val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        enableIfAllowed()
     }
 
     val rootStatus = when (rootAvailable) {
@@ -139,7 +109,7 @@ fun SettingsContent(
         modifier = Modifier.fillMaxSize(),
         containerColor = Color.Transparent,
         topBar = {
-            BlurredBar(backdrop = backdrop, blurActive = blurActive) {
+            BlurredBar(backdrop = backdrop) {
                 AdaptiveTopAppBar(
                     title = stringResource(R.string.settings_title),
                     subtitle = stringResource(R.string.settings_subtitle),
@@ -162,53 +132,15 @@ fun SettingsContent(
             ),
         ) {
             // ------------------------------------------------------ appearance
-            item(key = "appearance_title") {
-                SmallTitle(text = stringResource(R.string.section_appearance))
+            item(key = "appearance") {
+                CardSegment(isFirst = true, isLast = true, outerBottomPadding = 12.dp) {
+                    ArrowPreference(
+                        title = stringResource(R.string.section_appearance),
+                        summary = stringResource(R.string.appearance_summary),
+                        onClick = onOpenAppearance,
+                    )
+                }
             }
-            groupedCardItems(
-                keyPrefix = "settings_appearance",
-                items = listOf(
-                    CardItem("theme") {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.setting_theme_title),
-                            summary = stringResource(R.string.setting_theme_summary),
-                            items = themeOptions,
-                            selectedIndex = AppStore.normalizeThemeMode(settings.themeMode)
-                                .coerceIn(0, themeOptions.lastIndex),
-                            onSelectedIndexChange = { idx ->
-                                vm.updateSettings { it.copy(themeMode = idx) }
-                            },
-                            backdrop = pageBackdrop,
-                        )
-                    },
-                    CardItem("language") {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.setting_language_title),
-                            summary = stringResource(R.string.setting_language_summary),
-                            items = languageOptions,
-                            selectedIndex = languageIndex(settings.language),
-                            onSelectedIndexChange = { idx ->
-                                val tag = AppLanguageTags.getOrElse(idx) { LANGUAGE_SYSTEM }
-                                vm.updateSettings { it.copy(language = tag) }
-                            },
-                            backdrop = pageBackdrop,
-                        )
-                    },
-                    CardItem("blur") {
-                        SwitchPreference(
-                            title = stringResource(R.string.setting_blur_title),
-                            summary = stringResource(R.string.setting_blur_summary),
-                            checked = settings.blurEnabled && shaderSupported,
-                            onCheckedChange = { enabled ->
-                                if (shaderSupported) {
-                                    vm.updateSettings { it.copy(blurEnabled = enabled) }
-                                }
-                            },
-                            enabled = shaderSupported,
-                        )
-                    },
-                ),
-            )
 
             // --------------------------------------------------------- updates
             item(key = "updates_title") {
@@ -236,24 +168,18 @@ fun SettingsContent(
                             ),
                             checked = settings.backgroundChecks,
                             onCheckedChange = { enabled ->
-                                when {
-                                    !enabled -> vm.updateSettings { it.copy(backgroundChecks = false) }
-                                    UpdateWorker.canNotify(context) -> enableIfAllowed()
-                                    Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
-                                        Manifest.permission.POST_NOTIFICATIONS,
-                                    ) != PackageManager.PERMISSION_GRANTED ->
-                                        requestNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    else -> showPermissionHelp = true
-                                }
+                                if (enabled) vm.permissions.show(forBackgroundChecks = true)
+                                else vm.updateSettings { it.copy(backgroundChecks = false) }
                             },
                         )
                     },
-                    if (settings.backgroundChecks && !canNotify) CardItem("notificationSettings") {
+                    CardItem("permissions") {
                         ArrowPreference(
-                            title = stringResource(R.string.background_allow),
-                            onClick = { showPermissionHelp = true },
+                            title = stringResource(R.string.permissions_title),
+                            summary = stringResource(R.string.permissions_summary),
+                            onClick = { vm.permissions.show() },
                         )
-                    } else null,
+                    },
                     CardItem("githubToken") {
                         ArrowPreference(
                             title = stringResource(R.string.token_title),
@@ -278,7 +204,7 @@ fun SettingsContent(
                             onClick = { vm.refreshAll() },
                         )
                     },
-                ).filterNotNull(),
+                ),
             )
 
             // ---------------------------------------------------- installation
@@ -406,44 +332,6 @@ fun SettingsContent(
         }
     }
 
-    GlassDialog(
-        show = showPermissionHelp,
-        backdrop = pageBackdrop,
-        title = stringResource(R.string.background_allow),
-        summary = stringResource(R.string.background_permission_summary),
-        onDismissRequest = { showPermissionHelp = false },
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            GlassDialogTextButton(
-                text = stringResource(R.string.common_cancel),
-                onClick = { showPermissionHelp = false },
-                modifier = Modifier.weight(1f),
-            )
-            GlassDialogTextButton(
-                text = stringResource(R.string.background_open_settings),
-                onClick = {
-                    showPermissionHelp = false
-                    val manager = context.getSystemService(NotificationManager::class.java)
-                    val channelBlocked = manager?.areNotificationsEnabled() == true &&
-                        manager.getNotificationChannel(UpdateWorker.CHANNEL_ID)?.importance == NotificationManager.IMPORTANCE_NONE
-                    val action = if (channelBlocked) AndroidSettings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
-                    else AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS
-                    val intent = Intent(action).apply {
-                        putExtra(AndroidSettings.EXTRA_APP_PACKAGE, context.packageName)
-                        if (channelBlocked) putExtra(AndroidSettings.EXTRA_CHANNEL_ID, UpdateWorker.CHANNEL_ID)
-                    }
-                    runCatching { notificationSettings.launch(intent) }.recoverCatching {
-                        notificationSettings.launch(Intent(
-                            AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.fromParts("package", context.packageName, null),
-                        ))
-                    }.onFailure { showPermissionHelp = true }
-                },
-                modifier = Modifier.weight(1f),
-                role = GlassDialogButtonRole.Primary,
-            )
-        }
-    }
     GlassDialog(
         show = showToken,
         backdrop = pageBackdrop,

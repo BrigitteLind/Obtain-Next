@@ -21,14 +21,18 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
+import top.yukonga.miuix.kmp.glass.GlassNavigationRailState
 
 val LocalTopBarStartInset = staticCompositionLocalOf<() -> Dp> { { 0.dp } }
+
+/** Only a visible rail can obstruct the title or search field when collapsed. */
+val LocalNavigationRail = staticCompositionLocalOf<GlassNavigationRailState?> { null }
 
 val LocalHorizontalCutoutSides = staticCompositionLocalOf { WindowInsetsSides.Horizontal }
 
 private val WideScreenMinWidth = 600.dp
 
-/** Material guidance breakpoint: windows >= 600dp use the navigation rail instead of the bar. */
+/** Windows >= 600dp default to a rail unless the user prefers floating navigation. */
 @Composable
 fun rememberIsWideScreen(): Boolean {
     val containerSize = LocalWindowInfo.current.containerSize
