@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="categories_manage">Manage categories</string>
+    <string name="categories_picker">Categories · Select one or more, or add a new one</string>
+    <string name="categories_unassigned">Uncategorized</string>
+    <string name="categories_new">New category</string>
+    <string name="categories_rename">Rename</string>
+    <string name="categories_delete">Remove “%1$s”?</string>
+    <string name="categories_delete_note">Only this category will be removed. Your apps and their other categories will stay.</string>
+    <string name="categories_duplicate">This category already exists.</string>
+    <string name="categories_members">Apps: %1$d</string>
+    <string name="categories_pick_members">Select at least one app for this category.</string>
+    <string name="categories_empty">Group your apps by category. Each app can belong to several categories.</string>
+</resources>

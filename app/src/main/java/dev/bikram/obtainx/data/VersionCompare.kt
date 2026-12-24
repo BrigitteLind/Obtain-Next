@@ -1,0 +1,126 @@
+package dev.bikram.obtainx.data
+
+import java.math.BigInteger
+
+/**
+ * Natural version comparison in the spirit of Obtainium's version logic:
+ * numeric chunks compare numerically, pre-release keywords sort below a release,
+ * and a leading "v" is ignored.
+ */
+object VersionCompare {
+
+    private val PRE_RELEASE_RANK = mapOf(
+        "dev" to 0, "snapshot" to 0, "nightly" to 0, "canary" to 0,
+        "alpha" to 1, "a" to 1,
+        "beta" to 2, "b" to 2,
+        "pre" to 3, "preview" to 3, "m" to 3, "milestone" to 3,
+        "rc" to 4,
+    )
+
+    private val RELEASE_WORDS = setOf("final", "release", "stable", "ga")
+
+    private fun normalize(v: String): String =
+        v.trim().trimStart('v', 'V').trim()
+
+    private fun tokenize(v: String): List<String> {
+        val out = ArrayList<String>()
+        val sb = StringBuilder()
+        var lastDigit: Boolean? = null
+        for (ch in v) {
+            if (!ch.isLetterOrDigit()) {
+                if (sb.isNotEmpty()) {
+                    out.add(sb.toString())
+                    sb.clear()
+                }
+                lastDigit = null
+                continue
+            }
+            val isDigit = ch.isDigit()
+            if (lastDigit != null && isDigit != lastDigit) {
+                out.add(sb.toString())
+                sb.clear()
+            }
+            sb.append(ch)
+            lastDigit = isDigit
+        }
+        if (sb.isNotEmpty()) out.add(sb.toString())
+        return out
+    }
+
+    private fun compareNumeric(a: String, b: String): Int {
+        val ba = BigInteger(a)
+        val bb = BigInteger(b)
+        return ba.compareTo(bb)
+    }
+
+    private fun textRank(t: String): Int? = PRE_RELEASE_RANK[t.lowercase()]
+
+    private fun isReleaseWord(t: String) = RELEASE_WORDS.contains(t.lowercase())
+
+    private fun compareText(a: String, b: String): Int {
+        val la = a.lowercase()
+        val lb = b.lowercase()
+        if (la == lb) return 0
+        val ra = textRank(la)
+        val rb = textRank(lb)
+        if (ra != null && rb != null) return ra.compareTo(rb)
+        if (ra != null) return -1
+        if (rb != null) return 1
+        if (isReleaseWord(la)) return if (isReleaseWord(lb)) 0 else 1
+        if (isReleaseWord(lb)) return -1
+        return la.compareTo(lb)
+    }
+
+    fun compare(a: String?, b: String?): Int {
+        if (a.isNullOrBlank()) return if (b.isNullOrBlank()) 0 else -1
+        if (b.isNullOrBlank()) return 1
+        val ta = tokenize(normalize(a))
+        val tb = tokenize(normalize(b))
+        if (ta.isEmpty() && tb.isEmpty()) return 0
+        if (ta.isEmpty()) return -1
+        if (tb.isEmpty()) return 1
+
+        val n = minOf(ta.size, tb.size)
+        for (i in 0 until n) {
+            val x = ta[i]
+            val y = tb[i]
+            val xNum = x.all { it.isDigit() }
+            val yNum = y.all { it.isDigit() }
+            val c = when {
+                xNum && yNum -> compareNumeric(x, y)
+                !xNum && !yNum -> compareText(x, y)
+                xNum && !yNum -> {
+                    // "1.0" vs "1.0-beta": numeric beats a pre-release keyword.
+                    val ry = textRank(y)
+                    if (ry != null) 1 else if (isReleaseWord(y)) 1 else 1
+                }
+                else -> {
+                    val rx = textRank(x)
+                    if (rx != null) -1 else if (isReleaseWord(x)) -1 else -1
+                }
+            }
+            if (c != 0) return c
+        }
+        if (ta.size == tb.size) return 0
+
+        // Remaining tokens on the longer side.
+        val longer = if (ta.size > tb.size) ta else tb
+        val sign = if (ta.size > tb.size) 1 else -1
+        for (i in n until longer.size) {
+            val t = longer[i]
+            if (t.all { it.isDigit() }) {
+                if (BigInteger(t) != BigInteger.ZERO) return sign
+            } else {
+                val lower = t.lowercase()
+                // Build metadata (+build5, -sha123) makes the version newer; any other
+                // suffix (beta, rc, foss, custom flavor) marks it as a pre-release / variant.
+                if (lower.startsWith("build") || lower.startsWith("commit") || lower.startsWith("sha")) return sign
+                if (isReleaseWord(t)) continue
+                return -sign
+            }
+        }
+        return 0
+    }
+
+    fun isNewer(candidate: String?, current: String?): Boolean = compare(candidate, current) > 0
+}

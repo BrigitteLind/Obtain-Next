@@ -1,0 +1,188 @@
+package dev.bikram.obtainx.data
+
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import dev.bikram.obtainx.R
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+const val ACTION_INSTALL_STATUS = "dev.bikram.obtainx.action.INSTALL_STATUS"
+const val EXTRA_APP_ID = "dev.bikram.obtainx.extra.APP_ID"
+const val EXTRA_VERSION = "dev.bikram.obtainx.extra.VERSION"
+private const val EXTRA_SESSION = "dev.bikram.obtainx.extra.SESSION"
+
+sealed interface InstallEvent {
+    data class Success(val appId: String, val version: String, val viaRoot: Boolean = false) : InstallEvent
+    data class Failed(val appId: String, val message: String) : InstallEvent
+}
+
+class InstallResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION_INSTALL_STATUS) return
+        val sessionId = intent.getIntExtra(EXTRA_SESSION, -1)
+        if (!InstallBus.active(sessionId)) return
+        val appId = intent.getStringExtra(EXTRA_APP_ID) ?: return
+        val version = intent.getStringExtra(EXTRA_VERSION).orEmpty()
+        when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                val launched = confirm != null && runCatching {
+                    context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.isSuccess
+                if (!launched) {
+                    InstallBus.complete(sessionId, InstallEvent.Failed(appId, AppStrings.get(R.string.install_no_confirmation)))
+                }
+            }
+
+            PackageInstaller.STATUS_SUCCESS -> {
+                InstallBus.complete(sessionId, InstallEvent.Success(appId, version))
+            }
+
+            else -> {
+                val raw = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                InstallBus.complete(sessionId, InstallEvent.Failed(appId, friendlyInstallError(status, raw)))
+            }
+        }
+    }
+
+    private fun friendlyInstallError(status: Int, raw: String?): String = when (status) {
+        PackageInstaller.STATUS_FAILURE_ABORTED -> AppStrings.get(R.string.install_aborted)
+        PackageInstaller.STATUS_FAILURE_BLOCKED -> AppStrings.get(R.string.install_blocked)
+        PackageInstaller.STATUS_FAILURE_CONFLICT -> AppStrings.get(R.string.install_conflict)
+        PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> AppStrings.get(R.string.install_incompatible)
+        PackageInstaller.STATUS_FAILURE_INVALID -> AppStrings.get(R.string.install_invalid_apk)
+        PackageInstaller.STATUS_FAILURE_STORAGE -> AppStrings.get(R.string.install_no_storage)
+        else -> raw?.takeIf { it.isNotBlank() } ?: AppStrings.get(R.string.install_failed_status, status)
+    }
+}
+
+/** Downloads APKs and hands them to the system PackageInstaller. */
+class Installer(private val context: Context) {
+
+    private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
+    val progress: StateFlow<Map<String, Float>> = _progress
+
+    private val _downloading = MutableStateFlow<Set<String>>(emptySet())
+    val downloading: StateFlow<Set<String>> = _downloading
+
+    fun canInstall(): Boolean =
+        runCatching { context.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+
+    private val directory get() = File(context.filesDir, "apks")
+
+    suspend fun cleanup() = withContext(Dispatchers.IO) {
+        ApkFiles.cleanup(directory)
+    }
+
+    internal suspend fun <T> withDownload(app: TrackedApp, use: suspend (File) -> T): T =
+        ApkFiles.use(directory) { apk, part ->
+            download(app, apk, part)
+            use(apk)
+        }
+
+    private suspend fun download(app: TrackedApp, outFile: File, tmp: File) = withContext(Dispatchers.IO) {
+        val url = app.latestApkUrl ?: throw SourceException(AppStrings.get(R.string.err_no_apk_download_link))
+        directory.mkdirs()
+
+        _downloading.update { it + app.id }
+        _progress.update { it + (app.id to 0f) }
+        try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", HttpClient.USER_AGENT)
+                .build()
+            val call = HttpClient.client.newCall(req)
+            // Large APK transfers need a longer budget than source metadata requests.
+            call.timeout().timeout(15, TimeUnit.MINUTES)
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) throw SourceException(AppStrings.get(R.string.err_download_failed, resp.code))
+                val body = resp.body ?: throw SourceException(AppStrings.get(R.string.err_empty_response))
+                val total = body.contentLength().takeIf { it > 0 } ?: app.latestApkSize ?: -1L
+                var done = 0L
+                var lastEmit = 0L
+                body.byteStream().use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            if (total > 0) {
+                                val p = (done.toFloat() / total).coerceIn(0f, 1f)
+                                if (done - lastEmit > 128 * 1024 || p >= 1f) {
+                                    lastEmit = done
+                                    _progress.update { it + (app.id to p) }
+                                }
+                            }
+                        }
+                        out.flush()
+                    }
+                }
+                if (total > 0) _progress.update { it + (app.id to 1f) }
+            }
+
+            // A real APK is a ZIP archive; reject HTML error pages early.
+            val magic = ByteArray(2)
+            tmp.inputStream().use { it.read(magic) }
+            if (magic[0] != 'P'.code.toByte() || magic[1] != 'K'.code.toByte()) {
+                throw SourceException(AppStrings.get(R.string.err_not_valid_apk))
+            }
+            if (!tmp.renameTo(outFile)) {
+                tmp.copyTo(outFile)
+                tmp.delete()
+            }
+        } finally {
+            _downloading.update { it - app.id }
+            _progress.update { it - app.id }
+        }
+    }
+
+    internal suspend fun installApk(appId: String, version: String, file: File): InstallEvent = withContext(Dispatchers.IO) {
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+            setSize(file.length())
+        }
+        val sessionId = installer.createSession(params)
+        var success = false
+        try {
+            val intent = Intent(context, InstallResultReceiver::class.java).apply {
+                action = ACTION_INSTALL_STATUS
+                putExtra(EXTRA_APP_ID, appId)
+                putExtra(EXTRA_VERSION, version)
+                putExtra(EXTRA_SESSION, sessionId)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            val pi = PendingIntent.getBroadcast(context, sessionId, intent, flags)
+            val job = currentCoroutineContext()
+            val result = InstallBus.awaitResult(sessionId) {
+                installer.openSession(sessionId).use { session ->
+                    session.openWrite("base.apk", 0, file.length()).use { out ->
+                        file.inputStream().use { input -> input.copyTo(out, 64 * 1024) }
+                        session.fsync(out)
+                    }
+                    job.ensureActive()
+                    session.commit(pi.intentSender)
+                }
+            }
+            success = result is InstallEvent.Success
+            result ?: InstallEvent.Failed(appId, AppStrings.get(R.string.install_result_timeout))
+        } finally {
+            // The OS normally destroys terminal sessions. Also abandon on exceptions or timeout.
+            if (!success) runCatching { installer.abandonSession(sessionId) }
+        }
+    }
+}

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="err_invalid_source_response">来源返回的版本数据格式无效。</string>
+</resources>

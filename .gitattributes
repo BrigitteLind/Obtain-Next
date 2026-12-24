@@ -1,0 +1,5 @@
+# 换行符与二进制规则
+* text=auto eol=lf
+*.bat text eol=crlf
+*.sh text eol=lf
+*.jar binary

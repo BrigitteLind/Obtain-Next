@@ -1,0 +1,5 @@
+<resources>
+    <style name="Theme.ObtainX" parent="BaseTheme.ObtainX">
+        <item name="android:windowSplashScreenBackground">@color/launch_background</item>
+    </style>
+</resources>

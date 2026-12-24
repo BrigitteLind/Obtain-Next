@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_title">后台检查更新</string>
+    <string name="background_summary">联网时约每 12 小时检查一次，已安装的应用有更新时通知你</string>
+    <string name="background_blocked">检查已暂停，允许通知后可恢复。</string>
+    <string name="background_allow">允许更新通知</string>
+    <string name="background_permission_summary">请在系统设置中允许通知，以便 ObtainX 在已安装的应用有更新时提醒你。</string>
+    <string name="background_open_settings">打开设置</string>
+    <string name="background_channel">应用更新</string>
+    <string name="token_title">GitHub 访问令牌</string>
+    <string name="token_summary">可选，可提高 GitHub API 请求限额</string>
+    <string name="token_saved">已保存在本机，点按可替换或移除</string>
+    <string name="token_description">建议使用仅包含必要权限的只读令牌。令牌仅在本机加密保存，不包含在备份中，仅发送至 GitHub API。</string>
+    <string name="token_input">粘贴新令牌</string>
+    <string name="token_remove">移除已保存的令牌</string>
+</resources>

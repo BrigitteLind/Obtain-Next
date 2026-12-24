@@ -1,0 +1,10 @@
+<resources>
+    <string name="install_permission_denied">ObtainX does not have permission to install unknown apps</string>
+    <string name="install_permission_timeout">Timed out waiting for permission. Check Settings and try again.</string>
+    <string name="install_result_timeout">Timed out waiting for the system installer. Check whether the app was installed before retrying.</string>
+    <string name="install_no_confirmation">Could not open the system installation prompt</string>
+    <string name="install_already_queued">This app is already in the installation queue</string>
+    <string name="install_target_changed">The app was removed or its update changed. Check for updates again.</string>
+    <string name="install_package_mismatch">The APK package name does not match this app</string>
+    <string name="install_download_io">Check your connection and free storage space. %1$s</string>
+</resources>

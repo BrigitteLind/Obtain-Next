@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="background_title">Background update checks</string>
+    <string name="background_summary">Check about every 12 hours when online and notify you about updates for installed apps</string>
+    <string name="background_blocked">Checks paused. Allow notifications to resume.</string>
+    <string name="background_allow">Allow update notifications</string>
+    <string name="background_permission_summary">Allow notifications in system settings so ObtainX can alert you when an installed app has an update.</string>
+    <string name="background_open_settings">Open settings</string>
+    <string name="background_channel">App updates</string>
+    <string name="token_title">GitHub access token</string>
+    <string name="token_summary">Optional · Increase the GitHub API rate limit</string>
+    <string name="token_saved">Saved on this device · Tap to replace or remove</string>
+    <string name="token_description">Use a read-only token with minimal permissions. It is encrypted on this device, excluded from backups and sent only to the GitHub API.</string>
+    <string name="token_input">Paste a new token</string>
+    <string name="token_remove">Remove saved token</string>
+</resources>

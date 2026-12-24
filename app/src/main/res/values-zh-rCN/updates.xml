@@ -1,0 +1,11 @@
+<resources>
+    <string name="undo_remove">撤销</string>
+    <string name="restore_conflict">该来源已重新添加，已保留当前设置。</string>
+    <string name="update_failures">批量更新结果</string>
+    <string name="batch_result">已安装 %1$d 个，失败 %2$d 个</string>
+    <string name="batch_skipped">条目已更改或正在检查，本次已跳过</string>
+    <string name="batch_done">完成</string>
+    <string name="credential_saved">GitHub 令牌已保存在此设备上</string>
+    <string name="credential_cleared">已移除 GitHub 令牌</string>
+    <string name="credential_error">无法保存令牌，请检查输入内容和设备安全设置。</string>
+</resources>

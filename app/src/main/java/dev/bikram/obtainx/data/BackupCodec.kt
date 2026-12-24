@@ -1,0 +1,116 @@
+package dev.bikram.obtainx.data
+
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import org.json.JSONTokener
+
+/** Offline codec: no store access, network requests, or changes to device preferences. */
+object BackupCodec {
+    data class Decoded(val apps: List<TrackedApp>, val settings: Settings?)
+
+    fun encode(apps: List<TrackedApp>, settings: Settings): String {
+        val compatible = JSONArray()
+        val full = JSONArray()
+        apps.forEach { app ->
+            compatible.put(compatibleApp(app))
+            full.put(AppStore.appToJson(app))
+        }
+        val portable = AppStore.settingsToJson(settings).apply {
+            remove("rootInstall")
+            remove("backgroundChecks")
+        }
+        return JSONObject().apply {
+            put("apps", compatible)
+            put("settings", portable)
+            put("obtainxMiuix", JSONObject().put("version", 1).put("apps", full))
+        }.toString(2)
+    }
+
+    private fun compatibleApp(app: TrackedApp): JSONObject {
+        val apks = JSONArray()
+        if (!app.latestApkUrl.isNullOrBlank()) {
+            apks.put(JSONArray().put(app.latestApkUrl).put("${app.name}.apk"))
+        }
+        val additional = JSONObject().apply {
+            put("includePrereleases", app.includePrereleases)
+            app.versionRegex?.let { put("versionExtractionRegEx", it) }
+            app.apkFilterRegex?.let { put("apkFilterRegEx", it) }
+            app.packageName?.let { put("appId", it) }
+        }
+        return JSONObject().apply {
+            put("id", app.id)
+            put("url", app.url)
+            put("author", app.author)
+            put("name", app.name)
+            put("installedVersion", app.installedVersion ?: JSONObject.NULL)
+            put("latestVersion", app.latestVersion ?: JSONObject.NULL)
+            put("apkUrls", apks.toString())
+            put("additionalSettings", additional.toString())
+            put("pinned", app.pinned)
+            put("categories", JSONArray(Categories.normalize(app.categories)))
+            put("changeLog", app.latestNotes ?: JSONObject.NULL)
+            app.iconUrl?.let { put("iconUrl", it) }
+        }
+    }
+
+    /** Prefer our full records; also support an Obtainium object or a bare app array. */
+    fun decode(text: String, existing: List<TrackedApp>): Decoded {
+        val parser = JSONTokener(text.removePrefix("\uFEFF"))
+        val value = parser.nextValue()
+        if (parser.nextClean() != '\u0000') throw JSONException("Unexpected data after backup")
+        val root = value as? JSONObject
+        val full = root?.optJSONObject("obtainxMiuix")?.optJSONArray("apps")
+        val records = full ?: root?.optJSONArray("apps") ?: (value as? JSONArray)
+            ?: throw JSONException("Missing apps array")
+        val candidates = (0 until records.length()).mapNotNull { index ->
+            val record = records.optJSONObject(index) ?: return@mapNotNull null
+            val url = record.text("url")?.trim() ?: return@mapNotNull null
+            if (full != null) {
+                AppStore.appFromJson(record).copy(id = AppStore.newId(), url = url)
+            } else {
+                compatibleAppFromJson(record, url)
+            }
+        }
+        val settings = root?.optJSONObject("settings")
+            ?.takeIf { it.optInt("themeMode", -1) in 0..5 }
+            ?.let { AppStore.settingsFromJson(it).copy(rootInstall = false, backgroundChecks = false) }
+        return Decoded(AppStore.uniqueApps(candidates, existing), settings)
+    }
+
+    // JSONObject.optString turns a JSON null into the literal "null" on Android.
+    private fun JSONObject.text(key: String): String? = (opt(key) as? String)?.takeIf { it.isNotBlank() }
+
+    private fun compatibleAppFromJson(record: JSONObject, url: String): TrackedApp {
+        // Legacy exports sometimes encode the nested JSON as strings.
+        val additional = record.optJSONObject("additionalSettings")
+            ?: record.text("additionalSettings")?.let { runCatching { JSONObject(it) }.getOrNull() }
+            ?: JSONObject()
+        val apks = record.optJSONArray("apkUrls")
+            ?: record.text("apkUrls")?.let { runCatching { JSONArray(it) }.getOrNull() }
+        val apkUrl = when (val first = apks?.opt(0)) {
+            is JSONArray -> first.opt(0) as? String
+            is JSONObject -> first.text("url")
+            is String -> first
+            else -> null
+        }
+        return TrackedApp(
+            id = AppStore.newId(),
+            url = url,
+            sourceType = SourceResolver.detectSource(url),
+            name = record.text("name") ?: url,
+            author = record.text("author").orEmpty(),
+            packageName = additional.text("appId"),
+            latestVersion = record.text("latestVersion"),
+            latestApkUrl = apkUrl?.takeIf { it.isNotBlank() },
+            latestNotes = record.text("changeLog"),
+            iconUrl = record.text("iconUrl"),
+            installedVersion = record.text("installedVersion"),
+            includePrereleases = additional.optBoolean("includePrereleases", false),
+            versionRegex = additional.text("versionExtractionRegEx"),
+            apkFilterRegex = additional.text("apkFilterRegEx"),
+            pinned = record.optBoolean("pinned", false),
+            categories = AppStore.categoriesFromJson(record),
+        )
+    }
+}
