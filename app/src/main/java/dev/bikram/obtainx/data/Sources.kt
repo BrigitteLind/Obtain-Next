@@ -16,7 +16,7 @@ import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
 object HttpClient {
-    const val USER_AGENT = "ObtainX-Miuix/2.37.0"
+    const val USER_AGENT = "ObtainX-Miuix/v3"
     const val GITHUB_ACCEPT = "application/vnd.github+json"
 
     val client: OkHttpClient by lazy {

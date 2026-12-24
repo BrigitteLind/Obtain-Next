@@ -12,8 +12,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.bikram.obtainx.R
+import dev.bikram.obtainx.data.AppSort
 import dev.bikram.obtainx.data.InstalledIconCache
 import dev.bikram.obtainx.data.TrackedApp
 import dev.bikram.obtainx.data.rememberRemoteImage
@@ -69,7 +72,19 @@ fun StatusBadge(text: String, container: Color, content: Color, modifier: Modifi
     }
 }
 
-/** Compact pill used for category filters when the glass segmented row is unavailable. */
+/** Localized label for a home list ordering mode. */
+@Composable
+fun appSortLabel(sort: AppSort): String = stringResource(
+    when (sort) {
+        AppSort.NAME_ASC -> R.string.sort_name_asc
+        AppSort.NAME_DESC -> R.string.sort_name_desc
+        AppSort.RECENTLY_ADDED -> R.string.sort_recently_added
+        AppSort.RECENTLY_CHECKED -> R.string.sort_recently_checked
+        AppSort.UPDATE_AVAILABLE_FIRST -> R.string.sort_update_first
+    },
+)
+
+/** Compact pill used for sort choices in dialogs. */
 @Composable
 fun FilterChip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme

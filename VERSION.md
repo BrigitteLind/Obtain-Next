@@ -1,5 +1,32 @@
 # 版本记录
 
+## v3（versionCode 30000）— 2026-12-24
+
+- **状态**：基于 2.37.0-miuix（23701）源码基线完成的 v3 更新
+- **应用包名**：`dev.bikram.obtainx`（不变）
+- **versionName**：`v3`
+- **versionCode**：`30000`
+- **目标 ABI**：`arm64-v8a`
+- **SDK**：minSdk 26 / targetSdk 37 / compileSdk 37.2 / Build Tools 37.0.0
+- **JDK**：21
+- **来源基线**：`v2.37.0-miuix-23701`（commit `cfe6cea`）
+
+### v3 变更内容
+
+1. **版本号**：`versionName` 更新为 `v3`，`versionCode` 递增为 `30000`（> 23701，支持覆盖安装）；`HttpClient.USER_AGENT` 改为 `ObtainX-Miuix/v3`，关于页文案与文档同步。
+2. **去除 Monet 调色**：移除 `Theme.kt` 中的 `AccentSeeds`、调色板/强调色标签、Monet 主题模式与 `LocalAppMonetEnabled`；主题仅保留跟随系统 / 浅色 / 深色三种模式。`Settings` 删除 `paletteStyle`、`keyColorIndex`，旧偏好与旧备份中的 Monet 主题模式（3/4/5）分别迁移为跟随系统/浅色/深色，未知值回退为跟随系统；删除对应的字符串资源与设置页下拉。
+3. **安装方式**：设置页新增安装方式四选一，默认「系统安装器」，可选「Shizuku」「第三方安装器」「Root（su）」；旧设置 `rootInstall=true` 迁移为 Root，旧备份不携带设备级安装偏好。
+   - 系统安装器：PackageInstaller 会话 + 系统确认，首次需允许「安装未知应用」。
+   - Shizuku：依赖 `dev.rikka.shizuku:api/provider` 13.1.5；需要 Shizuku 服务在运行并授予 `moe.shizuku.manager.permission.API_V23` 权限（Sui 等提供 binder 的环境同样以服务可用 + 已授权为准）；通过 Shizuku shell 流式执行 `pm install -S <size> -r -d` **安装（仅安装，不提供静默卸载）**，安装超时 120 秒；超时、协程取消或异常时销毁远程进程、关闭管道并限时回收读写线程。卸载不走 Shizuku：仅 Root 可用时走 `su`，Shizuku 与其余方式均走系统 `ACTION_DELETE` 确认。
+   - 第三方安装器：列出用户安装的、声明 `ACTION_INSTALL_PACKAGE` 或 `ACTION_VIEW`（APK MIME）的候选安装器（排除系统/OEM 安装器与 ObtainX 自身），可设首选或每次询问；首选命中时直接向该包授权并启动，否则打开 `ThirdPartyChooserActivity`，用户选定后仅向所选包授权并启动；APK 副本保留在应用私有目录 `third_party_install/`（FileProvider 临时授权，超过 24 小时清理，启动时及每次保留前清理）；交出后记为「已交接」而非安装成功，因为现代 Android 不允许后台再次拉起安装确认。
+   - Root（su）：仅在设备提供 `su` 时可用，不可用时回退系统安装器；Root 卸载失败/不可用回退系统卸载。
+4. **主页应用列表**：新增排序功能，五种排序：名称 A → Z、名称 Z → A、最近添加、最近检查、有更新优先；默认「名称 A → Z」，置顶应用在所有排序中始终排在最前。设置项 `sortMode` 持久化并随备份导出；旧值 `pinned_first` 迁移为 `name_asc`，未知值回退默认。删除文件夹（分类）分组功能，包括分类管理、筛选、徽标、编辑与备份导出中的分类字段；旧备份中的 `category`/`categories` 字段在导入时忽略并保持兼容。
+
+### 验证
+
+- JVM 单元测试 **79/79 通过，0 跳过，0 失败**（11 个测试类：AppSortingTest 10、AppStringsTest 2、BackgroundNotificationTest 4、BackupCodecTest 7、InstallMethodsTest 17、InstallQueueTest 8、RootInstallerTest 5、SourceResolverTest 13、ThemeSettingsTest 6、UpdateChecksTest 4、VersionCompareTest 3；2026-12-24 14:41 重跑 `:app:testDebugUnitTest --rerun`）。`:app:assembleDebug` 成功，`aapt2 dump badging` 确认 versionCode 30000 / versionName v3。
+- Release 正式签名成功（2026-12-24 15:03）：通过 `OBTAINX_*` 环境变量注入 `signing/obtainx-release.jks` 后执行 `:app:assembleRelease`，`apksigner verify` 确认 v2/v3 签名通过，证书 SHA-256 `0caefb073a5ff7d179fd2ffcd9a766b6242006f9bb98e177d4e6465cec7b8fe1` 与原正式包一致。详见 `docs/RELEASE.md` 的「v3 验证记录」。
+
 ## 2.37.0-miuix（versionCode 23701）— 2026-12-24
 
 - **状态**：源码基线，首次入库
@@ -43,4 +70,5 @@
 
 | 日期 | versionName | versionCode | 说明 |
 | --- | --- | --- | --- |
+| 2026-12-24 | v3 | 30000 | 版本号更新到 v3、去除 Monet 调色、安装方式可选 Shizuku/第三方安装器、主页排序并删除文件夹分组 |
 | 2026-12-24 | 2.37.0-miuix | 23701 | 源码基线首次入库（本文件） |

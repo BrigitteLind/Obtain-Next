@@ -1,4 +1,7 @@
 .gradle/
+.gradle-home/
+.gradle-core-home/
+.android-home/
 .kotlin/
 .idea/
 *.iml
@@ -12,3 +15,5 @@ signing/
 *.pfx
 .env*
 .DS_Store
+*.apk
+*.aab

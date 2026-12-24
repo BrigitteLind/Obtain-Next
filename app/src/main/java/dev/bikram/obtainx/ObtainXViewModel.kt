@@ -8,6 +8,7 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bikram.obtainx.data.AppRelease
+import dev.bikram.obtainx.data.AppSort
 import dev.bikram.obtainx.data.AppStore
 import dev.bikram.obtainx.data.AppStrings
 import dev.bikram.obtainx.data.AppUiState
@@ -17,19 +18,25 @@ import dev.bikram.obtainx.data.GitHubTokenStore
 import dev.bikram.obtainx.data.InstallBatch
 import dev.bikram.obtainx.data.InstallCoordinator
 import dev.bikram.obtainx.data.InstallEvent
+import dev.bikram.obtainx.data.InstallMethod
 import dev.bikram.obtainx.data.InstalledIconCache
 import dev.bikram.obtainx.data.Installer
+import dev.bikram.obtainx.data.InstallerOption
 import dev.bikram.obtainx.data.RootInstaller
 import dev.bikram.obtainx.data.RootResult
 import dev.bikram.obtainx.data.Settings
+import dev.bikram.obtainx.data.ShizukuInstaller
+import dev.bikram.obtainx.data.ShizukuStatus
 import dev.bikram.obtainx.data.SourceResolver
 import dev.bikram.obtainx.data.SourceType
+import dev.bikram.obtainx.data.ThirdPartyInstaller
 import dev.bikram.obtainx.data.TrackedApp
 import dev.bikram.obtainx.data.UpdateStatus
 import dev.bikram.obtainx.data.UpdateWorker
 import dev.bikram.obtainx.data.canInstall
 import dev.bikram.obtainx.data.checkInOrder
 import dev.bikram.obtainx.data.sameSourceAs
+import dev.bikram.obtainx.data.sortApps
 import dev.bikram.obtainx.data.uiState
 import dev.bikram.obtainx.data.withRelease
 import kotlinx.coroutines.CancellationException
@@ -68,6 +75,8 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     val report: StateFlow<UpdateReport?> = _report
     private val installer = Installer(app)
     private val rootInstaller = RootInstaller()
+    private val shizukuInstaller = ShizukuInstaller(app)
+    private val thirdPartyInstaller = ThirdPartyInstaller(app)
 
     val apps: StateFlow<List<TrackedApp>> = store.apps
     val settings: StateFlow<Settings> = store.settings
@@ -83,24 +92,26 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     /** null = still checking, true = su granted root, false = unavailable or denied. */
     val rootAvailable: MutableStateFlow<Boolean?> = MutableStateFlow(null)
 
+    val shizukuStatus: StateFlow<ShizukuStatus> = shizukuInstaller.status
+    private val _thirdPartyInstallers = MutableStateFlow<List<InstallerOption>>(emptyList())
+    val thirdPartyInstallers: StateFlow<List<InstallerOption>> = _thirdPartyInstallers
+
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val messages: SharedFlow<String> = _messages
 
     private val _events = Channel<UiEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
     private val coordinator = InstallCoordinator(
-        app, store, installer, rootInstaller, rootAvailable, busyInstalling,
+        app, store, installer, rootInstaller, shizukuInstaller, thirdPartyInstaller, rootAvailable, busyInstalling,
         onEvent = ::onInstallEvent,
         onMessage = { _messages.tryEmit(it) },
         requestPermission = { id -> _events.trySend(UiEvent.RequestInstallPermission(id)) },
     )
 
-    /** Apps merged with live install state, pinned first then alphabetical. */
+    /** Apps merged with live install state and ordered by the persisted [Settings.sortMode]. */
     val appStates: StateFlow<List<AppUiState>> =
-        combine(store.apps, installedVersions) { list, versions ->
-            list.map { it.uiState(versions) }.sortedWith(
-                compareByDescending<AppUiState> { it.app.pinned }.thenBy { it.app.name.lowercase() },
-            )
+        combine(store.apps, installedVersions, store.settings) { list, versions, settings ->
+            sortApps(list.map { it.uiState(versions) }, AppSort.fromId(settings.sortMode))
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -108,9 +119,18 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         AppStrings.setLanguage(store.settings.value.language)
         viewModelScope.launch { installer.cleanup() }
         viewModelScope.launch(Dispatchers.IO) {
+            try {
+                thirdPartyInstaller.cleanupStale()
+            } catch (_: Exception) {
+                // Startup housekeeping must not crash the app; a later handoff retries cleanup.
+            }
+        }
+        shizukuInstaller.start()
+        viewModelScope.launch(Dispatchers.IO) {
             tokenLock.withLock { _hasGitHubToken.value = runCatching { tokens.hasToken() }.getOrDefault(false) }
         }
-        if (settings.value.rootInstall) refreshRootState()
+        if (InstallMethod.fromId(settings.value.installMethod) == InstallMethod.ROOT) refreshRootState()
+        refreshThirdPartyInstallers()
         UpdateWorker.schedule(app, settings.value.backgroundChecks)
         configureLaunchTheme(settings.value.themeMode)
         refreshInstalledVersions()
@@ -143,9 +163,35 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Re-reads Shizuku's binder and runtime permission state (e.g. after returning from manager). */
+    fun refreshShizukuState() {
+        shizukuInstaller.refresh()
+    }
+
+    /** Shows the Shizuku permission dialog, or opens the manager when it cannot be shown. */
+    fun requestShizukuPermission() {
+        shizukuInstaller.requestPermission()
+    }
+
+    /** Re-queries user-installed apps that can handle APK installation. */
+    fun refreshThirdPartyInstallers() {
+        viewModelScope.launch {
+            _thirdPartyInstallers.value = withContext(Dispatchers.IO) {
+                thirdPartyInstaller.availableInstallers()
+            }
+        }
+    }
+
     fun onAppResume() {
         refreshInstalledVersions()
         InstalledIconCache.clear()
+        refreshShizukuState()
+        refreshThirdPartyInstallers()
+    }
+
+    override fun onCleared() {
+        shizukuInstaller.stop()
+        super.onCleared()
     }
 
     fun isPermissionPending(requestId: String) = coordinator.isPermissionPending(requestId)
@@ -164,8 +210,19 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                 InstalledIconCache.clear()
                 refreshInstalledVersions()
                 val name = store.apps.value.find { it.id == event.appId }?.name ?: AppStrings.get(R.string.app_name)
-                val template = if (event.viaRoot) R.string.msg_installed_via_root else R.string.msg_installed
+                val template = when {
+                    event.viaRoot -> R.string.msg_installed_via_root
+                    event.viaShizuku -> R.string.msg_installed_via_shizuku
+                    else -> R.string.msg_installed
+                }
                 _messages.tryEmit(AppStrings.get(template, name, event.version).trim())
+            }
+
+            is InstallEvent.HandedOff -> {
+                // Third-party installers are asynchronous and give no result callback; do not mark
+                // the app installed here. onAppResume() refreshes the real installed version.
+                val name = store.apps.value.find { it.id == event.appId }?.name ?: AppStrings.get(R.string.app_name)
+                _messages.tryEmit(AppStrings.get(R.string.msg_install_handed_off, name))
             }
 
             is InstallEvent.Failed -> {
@@ -267,6 +324,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         val queue = results.filter { it.canInstall(it.app, installedVersions.value) }
         val batch = InstallBatch()
         var installed = 0
+        var handedOff: String? = null
         if (queue.isNotEmpty()) _messages.tryEmit(AppStrings.get(R.string.msg_updating, queue.size))
         for (result in queue) {
             val app = result.app
@@ -275,11 +333,20 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             if (!result.canInstall(current, installedVersions.value)) continue
             when (val event = coordinator.install(app.id, batch)) {
                 is InstallEvent.Success -> installed++
+                is InstallEvent.HandedOff -> {
+                    // The chooser now covers ObtainX; starting another background activity would
+                    // be blocked on modern Android, so stop the batch until the user returns.
+                    handedOff = app.name
+                    break
+                }
                 is InstallEvent.Failed -> failures += "${app.name}: ${event.message}"
             }
         }
+        if (failures.isNotEmpty()) _report.value = UpdateReport(installed, failures)
+        val handed = handedOff
         when {
-            failures.isNotEmpty() -> _report.value = UpdateReport(installed, failures)
+            handed != null -> _messages.tryEmit(AppStrings.get(R.string.msg_batch_handed_off, handed))
+            failures.isNotEmpty() -> Unit
             results.isEmpty() -> _messages.tryEmit(AppStrings.get(R.string.msg_no_apps_to_check))
             queue.isEmpty() -> _messages.tryEmit(AppStrings.get(R.string.msg_all_up_to_date))
             else -> _messages.tryEmit(AppStrings.get(R.string.batch_result, installed, 0))
@@ -296,7 +363,6 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         nameOverride: String,
         versionRegex: String,
         apkFilterRegex: String,
-        categories: List<String>,
         onResult: (Boolean, String?) -> Unit,
     ) {
         val url = rawUrl.trim()
@@ -326,7 +392,6 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                 val app = seed.withRelease(rel).copy(
                     name = nameOverride.trim().ifBlank { rel.name.ifBlank { url } },
                     author = rel.author,
-                    categories = categories,
                     addedAt = System.currentTimeMillis(),
                 )
                 if (store.appendUnique(listOf(app)) == 0) {
@@ -347,7 +412,6 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         name: String,
         versionRegex: String,
         apkFilterRegex: String,
-        categories: List<String>,
         includePrereleases: Boolean,
     ) {
         store.update(id) {
@@ -355,7 +419,6 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                 name = name.trim().ifBlank { it.name },
                 versionRegex = versionRegex.trim().takeIf { v -> v.isNotEmpty() },
                 apkFilterRegex = apkFilterRegex.trim().takeIf { v -> v.isNotEmpty() },
-                categories = categories,
                 includePrereleases = includePrereleases,
             )
         }
@@ -396,10 +459,6 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             _messages.tryEmit(AppStrings.get(R.string.restore_conflict))
         } else refreshInstalledVersions()
     }
-
-    fun renameCategory(oldName: String, newName: String) = store.renameCategory(oldName, newName)
-    fun deleteCategory(name: String) = store.deleteCategory(name)
-    fun setCategoryMembers(name: String, appIds: Set<String>) = store.setCategoryMembers(name, appIds)
 
     fun downloadAndInstall(appId: String) {
         viewModelScope.launch { coordinator.install(appId) }
@@ -446,7 +505,8 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     fun uninstallApp(pkg: String?) {
         if (pkg.isNullOrBlank()) return
         val ctx = getApplication<Application>()
-        if (store.settings.value.rootInstall && rootAvailable.value == true) {
+        val method = InstallMethod.fromId(store.settings.value.installMethod)
+        if (method == InstallMethod.ROOT && rootAvailable.value == true) {
             viewModelScope.launch {
                 when (val result = rootInstaller.uninstall(pkg)) {
                     RootResult.Success -> {
@@ -494,9 +554,9 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun configureLaunchTheme(mode: Int) {
         if (Build.VERSION.SDK_INT >= 31) {
-            val night = when (mode) {
-                1, 4 -> UiModeManager.MODE_NIGHT_NO
-                2, 5 -> UiModeManager.MODE_NIGHT_YES
+            val night = when (AppStore.normalizeThemeMode(mode)) {
+                1 -> UiModeManager.MODE_NIGHT_NO
+                2 -> UiModeManager.MODE_NIGHT_YES
                 else -> UiModeManager.MODE_NIGHT_AUTO
             }
             getApplication<Application>().getSystemService(UiModeManager::class.java)?.setApplicationNightMode(night)
@@ -505,12 +565,23 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     fun updateSettings(transform: (Settings) -> Settings) {
         val previous = settings.value
-        store.updateSettings(transform)
+        store.updateSettings { current ->
+            val next = transform(current)
+            // Keep the legacy rootInstall flag in sync with the explicit install method.
+            next.copy(rootInstall = InstallMethod.fromId(next.installMethod) == InstallMethod.ROOT)
+        }
         val next = settings.value
         AppStrings.setLanguage(next.language)
         if (previous.themeMode != next.themeMode) configureLaunchTheme(next.themeMode)
         if (previous.backgroundChecks != next.backgroundChecks) {
             UpdateWorker.schedule(getApplication<Application>(), next.backgroundChecks)
+        }
+        val previousMethod = InstallMethod.fromId(previous.installMethod)
+        val nextMethod = InstallMethod.fromId(next.installMethod)
+        if (nextMethod == InstallMethod.ROOT && previousMethod != InstallMethod.ROOT) refreshRootState()
+        if (nextMethod == InstallMethod.SHIZUKU && previousMethod != InstallMethod.SHIZUKU) refreshShizukuState()
+        if (nextMethod == InstallMethod.THIRD_PARTY && previousMethod != InstallMethod.THIRD_PARTY) {
+            refreshThirdPartyInstallers()
         }
     }
 
@@ -521,7 +592,12 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         val count = withContext(Dispatchers.IO) { store.appendUnique(decoded.apps) }
         decoded.settings?.let { parsed ->
             updateSettings { current ->
-                parsed.copy(rootInstall = current.rootInstall, backgroundChecks = current.backgroundChecks)
+                parsed.copy(
+                    rootInstall = current.rootInstall,
+                    installMethod = current.installMethod,
+                    thirdPartyInstallerPackage = current.thirdPartyInstallerPackage,
+                    backgroundChecks = current.backgroundChecks,
+                )
             }
         }
         refreshInstalledVersions()

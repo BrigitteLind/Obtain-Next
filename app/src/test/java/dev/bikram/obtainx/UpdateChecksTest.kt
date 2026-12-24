@@ -67,10 +67,10 @@ class UpdateChecksTest {
 
     @Test
     fun checkMergesMetadataWithoutResettingUserEdits() {
-        val current = app.copy(pinned = true, categories = listOf("A", "B"), skipVersion = "3", lastError = "old")
+        val current = app.copy(pinned = true, skipVersion = "3", lastError = "old")
         val result = current.withRelease(AppRelease("3", "https://example.org/3.apk", "", ""))
         assertTrue(result.pinned)
-        assertEquals(current.categories, result.categories)
+        assertEquals("3", result.skipVersion)
         assertEquals(null, result.lastError)
         assertEquals("Example", result.name)
         assertEquals(UpdateStatus.UP_TO_DATE, result.uiState(versions).status)

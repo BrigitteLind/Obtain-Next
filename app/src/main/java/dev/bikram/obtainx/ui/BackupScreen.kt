@@ -15,7 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -85,9 +84,6 @@ fun BackupContent(
         ) {
             // --------------------------------------------------------- summary
             item(key = "library") {
-                val categoryCount = remember(apps) {
-                    apps.flatMap { it.categories }.distinct().size
-                }
                 CardSegment(
                     isFirst = true,
                     isLast = true,
@@ -104,7 +100,6 @@ fun BackupContent(
                             R.string.library_summary,
                             apps.size,
                             apps.count { it.pinned },
-                            categoryCount,
                         ),
                         style = MiuixTheme.textStyles.body2,
                         color = colors.onSurfaceVariantSummary,

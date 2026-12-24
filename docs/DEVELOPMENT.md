@@ -1,8 +1,8 @@
 # ObtainX-Miuix 开发文档
 
-> **§11.4 实施更新**：P0/P1 后的行为、构建和发布前核对以 [RELEASE.md](RELEASE.md) 为准。下文保留原路线及历史冒烟记录；旧版 `pendingInstall`、单分类、签名回退和无后台任务等描述不再适用于本版。
+> **v3 更新（2026-12-24）**：当前版本 `v3`（versionCode 30000）。本版：去除 Monet 调色（主题仅跟随系统/浅色/深色）；主页新增五种排序（默认名称 A → Z，置顶始终最前）并整体删除分类/文件夹分组；安装方式四选一（系统安装器 / Shizuku / 第三方安装器 / Root）。行为、构建与发布前核对以 [RELEASE.md](RELEASE.md) 为准，v3 实现摘要见 **§0.7**。下文 §1–§12 中标为「23700 基线」「历史」的段落（旧分类、旧 Root 开关、旧 Monet/调色板、旧测试数字 52/52、73/73）仅作沿革记录；与 v3 冲突处一律以 §0.7 与 RELEASE.md 为准。
 
-> **文档基线**：2026-12-23 首版；**2026-12-24 增量**（中文翻译 / Root 静默安装 / Mishka 风格 Glass UI 重构）见 **§0**，凡与 §1–§12 基线冲突处均以 §0 为准。基线统计：Kotlin 源码约 3,522 行，15 个源文件 + 1 个测试文件；增量后主源码约 5,200 行、23 个源文件 + 3 个测试文件。
+> **文档基线**：2026-12-23 首版；**2026-12-24 增量**（中文翻译 / Root 静默安装 / Mishka 风格 Glass UI 重构）见 **§0.1–§0.6**；**v3 更新**见 **§0.7**，凡与 §1–§12 冲突处均以 §0.7 为准。基线统计：Kotlin 源码约 3,522 行，15 个源文件 + 1 个测试文件；增量后主源码约 5,200 行、23 个源文件 + 3 个测试文件；**v3**：主源码 34 个 Kotlin 文件约 6,800 行，测试 11 个文件约 1,250 行（79 个 JVM 用例）。
 > **标注约定**：
 > - `[已确认]` 直接读自当前代码/配置文件，可逐行核对；
 > - `[已验证]` 在 Android 16 (API 36) arm64 模拟器上实际运行验证过（基线见 §10.2，增量见 §0.6）；
@@ -25,15 +25,17 @@
 
 ### 0.2 本地化（i18n）
 
-- **资源**：`values/strings.xml`（英文默认）与 `values-zh-rCN/strings.xml`（简体中文）键集合一一对应；覆盖导航、顶栏副标题、列表、详情、添加、备份、设置、主题/调色板/强调色名称、安装错误（`install_*`）、来源错误（`err_*`）、Snackbar 消息（`msg_*`）、对话框与无障碍描述。
+- **资源**：`values/strings.xml`（英文默认）与 `values-zh-rCN/strings.xml`（简体中文）键集合一一对应；覆盖导航、顶栏副标题、列表、详情、添加、备份、设置、主题名称、安装错误（`install_*`）、来源错误（`err_*`）、Snackbar 消息（`msg_*`）、对话框与无障碍描述。
 - **设置项**：`Settings.language`（默认 `"system"`），`AppLanguageTags = ["system", "zh-CN", "en"]` 顺序即设置页下拉索引；`AppStore.settingsToJson/fromJson` 读写 `language`、`rootInstall`、`blurEnabled` 并与 `AppStore.settingsFromJson` 的 `language` 规范化。
 - **Composable 路径**：`MainActivity.setContent { LocalizedApp(settings.language) { ObtainXTheme(settings) { ObtainXApp(vm) } } }`。
   - `LocalizedApp` 用 `createConfigurationContext(config)` 取出本地化 `Resources`，只替换 `LocalResources` 与 `LocalConfiguration`，**不替换 `LocalContext`**（替换 `LocalContext` 会导致 `rememberLauncherForActivityResult` 找不到 `ActivityResultRegistryOwner` 而崩溃）；且始终包一层 `CompositionLocalProvider`，使切换语言时组合结构不变，`rememberSaveable` 保存的 Tab / 详情页状态不丢失。
-  - 所有页面文案走 `stringResource(R.string.*)`；`SourceType.localizedLabel()/localizedShort()`、`themeModeLabels()`、`paletteLabels()`、`accentLabels()`、`appLanguageLabels()` 提供本地化标签。
+  - 所有页面文案走 `stringResource(R.string.*)`；`SourceType.localizedLabel()/localizedShort()`、`themeModeLabels()`、`appLanguageLabels()` 提供本地化标签。
 - **非 Composable 路径**：`AppStrings`（`data/AppStrings.kt`）保存 `applicationContext` 与当前语言；`AppStrings.get(id, args)` 按当前语言通过 `createConfigurationContext` 取串。`ObtainXViewModel.init`、`updateSettings`、`importBackup` 会同步 `AppStrings.setLanguage(...)`；`Sources.kt` 的来源异常、`Installer.kt` 的安装/下载错误、ViewModel 的 Snackbar 消息均改用 `AppStrings.get`。
 - **已知限制**：仅提供简体中文与英文；系统语言为其他中文变体（zh-HK / zh-TW）或第三语言时回退英文默认。
 
 ### 0.3 Root 静默安装
+
+> **历史说明（v3 起被 §0.7 取代）**：本节记录 23700 增量中的 Root 静默安装实现；v3 已改为「安装方式」四选一（默认系统安装器，Root 为可选方式之一），`Settings.rootInstall` 仅作旧值迁移，安装编排移入 `InstallCoordinator`，`pendingInstall` 暂存已移除（改由 `InstallPermission` 续接）。行为以 §0.7 与 §4.6.1 为准。
 
 - **开关**：`Settings.rootInstall: Boolean = true`（设置页「安装 → Root 静默安装」）。设置页同时显示 Root 检测状态（`rootAvailable: StateFlow<Boolean?>`：`null` 检测中 / `true` 已授权 / `false` 不可用），点击状态行调用 `refreshRootState()` 重新检测。
 - **命令生成与解析（`RootCommand`，纯 Kotlin，可在 JVM 测试）**：
@@ -59,12 +61,12 @@
 - **导航**：`MainActivity.ObtainXApp` 用 `rememberIsWideScreen()`（窗口宽 ≥ 600dp）切换：窄屏 `GlassNavigationBar`（底部浮动，水平 padding 24dp，应用项带更新数 `Badge`，详情页隐藏）；宽屏 `GlassNavigationRail`（`TopStart`，`rememberGlassNavigationRailState(initialExpanded = true)`，展开/收起经 `LocalTopBarStartInset` 同步给顶栏与列表，文案 `cd_expand_rail` / `cd_collapse_rail`）。底部栏/侧栏分别以 `rememberBlurBackdrop()` + 内容容器 `layerBackdrop(...)` 采样页面内容。
 - **卡片**：`ui/GroupedCards.kt` 的 `CardSegment`（squircle 表面，首/尾段圆角、中段直边并带 2px 接缝）与 `LazyListScope.groupedCardItems(keyPrefix, items, …)` 将分组卡片拆成独立懒加载项；`StatusBadge`、`FilterChip` 改用 `squircleBackground` / `squircleSurface`，`AppIcon` 用 `squircleClip`。
 - **页面**：
-  - 应用列表 `AppListContent(vm, states, refreshing, downloading, progress, busyInstalling, bottomPadding, onOpenDetail, onGoAdd)`：顶栏搜索/刷新/全部更新按钮；有 backdrop 时分类筛选用 `GlassSegmentedTabRow`，否则回退 `FilterChip`；搜索使用 `GlassSearchOverlay` + `glassSearchBarTransition` + `rememberGlassSearchBarAlpha`，结果按名称/作者/包名/分类过滤。
-  - 应用详情 `AppDetailContent(vm, state, checking, downloading, progress, busy, rootActive, bottomPadding, onBack)`：`BackNavigationIcon` + 刷新按钮；头部卡、版本信息卡（`rootActive` 时显示「Root 静默安装」徽标）、错误卡、Release notes、选项（`groupedCardItems`）、来源（打开浏览器 / 复制 APK 链接走 `vm.copyApkLink` 并 Snackbar `msg_copied_apk_link`）、移除应用（错误色卡片）；编辑选项用 `GlassDialog` + 4 个 `GlassTextField`（`TextFieldLineLimits.SingleLine`，`key(showEdit)` 重置状态）+ `SwitchPreference` + 取消/保存（`GlassDialogTextButton`，`Primary`）；删除确认 `GlassDialog`（`Destructive`）。
-  - 添加 `AddAppContent(vm, defaultIncludePrereleases, bottomPadding, onAdded)`：URL 卡（`GlassTextField` 占位符标签 + `StatusBadge("已识别：…")`）、选项（预发布开关、高级选项展开 4 个 `GlassTextField`）、错误卡、`Button` 添加（loading 时 `LinearProgressIndicator`）、支持来源列表（本地化标题）。
+  - 应用列表 `AppListContent(vm, states, refreshing, downloading, progress, busyInstalling, bottomPadding, onOpenDetail, onGoAdd)`：顶栏排序/搜索/刷新/全部更新按钮（有应用时排序按钮可用）；列表上方「排序：<当前方式>」按钮打开排序 `GlassDialog`（5 种 `AppSort` 的 `FilterChip`）；搜索使用 `GlassSearchOverlay` + `glassSearchBarTransition` + `rememberGlassSearchBarAlpha`，结果按名称/作者/包名过滤；分类筛选、分类徽标已删除。
+  - 应用详情 `AppDetailContent(vm, state, checking, downloading, progress, busy, rootActive, bottomPadding, onBack)`：`BackNavigationIcon` + 刷新按钮；头部卡、版本信息卡（`rootActive` 即 Root 可用时显示「Root 静默安装」徽标）、错误卡、Release notes、选项（`groupedCardItems`）、来源（打开浏览器 / 复制 APK 链接走 `vm.copyApkLink` 并 Snackbar `msg_copied_apk_link`）、移除应用（错误色卡片）；编辑选项用 `GlassDialog` + 3 个 `GlassTextField`（显示名覆盖、版本正则、APK 过滤正则；`TextFieldLineLimits.SingleLine`，`key(showEdit)` 重置状态）+ `SwitchPreference`（预发布）+ 取消/保存（`GlassDialogTextButton`，`Primary`）；卸载按安装方式分派；删除确认 `GlassDialog`（`Destructive`）。
+  - 添加 `AddAppContent(vm, defaultIncludePrereleases, bottomPadding, onAdded)`：URL 卡（`GlassTextField` 占位符标签 + `StatusBadge("已识别：…")`）、选项（预发布开关、高级选项展开 3 个 `GlassTextField`：显示名覆盖/版本正则/APK 过滤正则）、错误卡、`Button` 添加（loading 时 `LinearProgressIndicator`）、支持来源列表（本地化标题）。
   - 备份 `BackupContent(vm, settings, bottomPadding)`：库摘要卡、导出/导入（SAF，`ArrowPreference`）、兼容性说明卡 + 徽标、当前设置卡（`themeModeLabels()` 与 `toggle_on/off`）。
-  - 设置 `SettingsContent(vm, settings, rootAvailable, bottomPadding)`：外观（`GlassDropdownPreference` × 4：主题/调色板/强调色/语言 + 模糊开关）、更新、安装（Root 静默安装开关 + Root 状态行）、关于（标题/描述 + 两个链接）。
-- **主题**：`ObtainXTheme` 改用 `ThemeColorSpec.Spec2025`；`AccentSeeds` 供 `ThemeController(keyColor = …)`；`themeModeLabels()/paletteLabels()/accentLabels()` 本地化。
+  - 设置 `SettingsContent(vm, settings, rootAvailable, bottomPadding)`：外观（主题/语言 `GlassDropdownPreference` + 模糊开关）、更新、安装方式（`GlassDropdownPreference` 四选一：系统安装器 / Shizuku / 第三方安装器 / Root；按选择显示 Shizuku 状态与授权行、首选第三方安装器下拉与刷新行、Root 状态行）、关于（标题/描述 + 两个链接）。
+- **主题**：`ObtainXTheme` 使用 `ThemeColorSpec.Spec2025`；仅保留跟随系统/浅色/深色三种主题模式，不再包含 Monet 动态取色；`themeModeLabels()` 本地化。
 - **图标**：`ui/AppSymbols.kt` 用 `MiuixIcons.Symbol.*.toImageVector(28.dp)`（Add、Backup、ChevronBackward、Close1、Delete、Download、GridView、Install、Pin、Refresh、Search、Settings、Update），RTL 下 `ChevronBackward` 镜像。
 - **依赖**：`app/build.gradle.kts` 新增 `miuix-blur`、`miuix-glass`、`kotlinx-collections-immutable:0.5.2`（均为离线缓存可用版本）。
 
@@ -127,6 +129,44 @@
 - Android 13 以下（API 26–32）设备上的启动与玻璃退化表现（`miuix-blur` 被 `overrideLibrary` 强制引入，运行时由 `isRuntimeShaderSupported()` 守卫）。
 - 真机宽屏/折叠屏/分屏（`isInMultiWindowMode` 已实现但当前页面未使用）。
 
+### 0.7 v3 更新（2026-12-24，versionName `v3` / versionCode 30000）
+
+> 本节是当前版本的权威摘要；§0.1–§0.6 与 §10.2 中标注 `[已验证]` 的模拟器记录均属 23700 基线，不代表 v3 已真机验收。v3 的自动化验证为 JVM 单测与 Debug 构建，真机/模拟器端到端项仍为 `[未验证]`。
+
+| 需求 | 实现方式 | 主要文件 | 状态 |
+| --- | --- | --- | --- |
+| 版本号更新到 v3 | `versionCode 30000`、`versionName "v3"`；`HttpClient.USER_AGENT = "ObtainX-Miuix/v3"`；两语言 `about_desc` 为「版本 v3」；`VERSION.md`、`docs/RELEASE.md` 同步 | `app/build.gradle.kts`、`data/Sources.kt`、`res/values*/strings.xml`、`VERSION.md`、`docs/RELEASE.md` | `[已确认]`；`aapt2 dump badging` 确认 30000 / v3 |
+| 去除 Monet 调色 | `Theme.kt` 删除 `AccentSeeds`、调色板/强调色标签、Monet 主题模式与 `LocalAppMonetEnabled`，仅保留跟随系统/浅色/深色；`Settings` 删除 `paletteStyle`、`keyColorIndex`；`AppStore.normalizeThemeMode` 把旧值 3/4/5 归一化为 0/1/2，未知值回退 0；旧偏好与旧备份中的这两个键被忽略且不再导出；删除对应字符串与设置页下拉 | `ui/Theme.kt`、`ui/SettingsScreen.kt`、`data/Models.kt`、`data/AppStore.kt`、`data/BackupCodec.kt`、`res/values*/strings.xml` | `[已确认]`；`ThemeSettingsTest` 6 项 |
+| 安装方式可选 Shizuku / 第三方安装器 | 设置页四选一，默认系统安装器，可选 Shizuku、第三方安装器、Root（su）；旧 `rootInstall=true` 迁移为 Root；Shizuku 经 `dev.rikka.shizuku:api`/`provider` 13.1.5 流式执行 `pm install -S <size> -r -d`（仅安装，不提供静默卸载），安装超时 120 秒，超时、协程取消或异常时销毁远程进程、关闭管道并限时回收读写线程；第三方安装器枚举用户安装的非系统安装器候选，可设首选或每次询问：首选命中时直接向该包授权并启动，否则打开 `ThirdPartyChooserActivity`，用户选定后仅向所选包授权；APK 副本保留在 `filesDir/third_party_install/`，超 24 小时清理（启动时 `cleanupStale` 及每次保留前清理）；交出后记 `HandedOff` 而非成功；卸载不走 Shizuku，仅 Root 可用时走 `su`，其余方式（含 Shizuku、第三方）走系统 `ACTION_DELETE` 确认 | `data/InstallCoordinator.kt`、`data/ShizukuInstaller.kt`、`data/ThirdPartyInstaller.kt`、`data/Installer.kt`、`ObtainXViewModel.kt`、`ui/SettingsScreen.kt`、`AndroidManifest.xml`、`res/xml/file_paths.xml`、`res/values*/installer_extra.xml` | `[已确认]`；`InstallMethodsTest` 17 项；真机 Shizuku/第三方/Root `[未验证]` |
+| 主页排序 + 删除文件夹分组 | 新增 `AppSort`（5 种，默认名称 A → Z，置顶始终最前）与纯函数 `sortApps`；`Settings.sortMode` 持久化并随备份导出，旧 `pinned_first` 与未知值归一化为 `name_asc`；排序仅在 `ObtainXViewModel.appStates` 单点计算；主页顶栏排序按钮 + 列表上方「排序：<当前方式>」入口打开排序对话框；删除 `CategoryManager.kt`、`CategoriesTest.kt`、`categories.xml`，列表/添加/详情/备份/字符串不再有分类字段或 UI，旧备份 `category`/`categories` 导入时忽略 | `data/AppSorting.kt`、`data/Models.kt`、`data/AppStore.kt`、`data/BackupCodec.kt`、`ObtainXViewModel.kt`、`ui/AppListScreen.kt`、`ui/Components.kt`、`ui/AddAppScreen.kt`、`ui/AppDetailScreen.kt`、`ui/BackupScreen.kt`、`res/values*/strings.xml` | `[已确认]`；`AppSortingTest` 10 项、`BackupCodecTest` 7 项 |
+
+**v3 验证（2026-12-24）**：
+
+- `:app:testDebugUnitTest --rerun`：**79/79 通过，0 跳过，0 失败**（11 个测试类，明细见 §10.1 与 RELEASE.md「v3 验证记录」）。
+- `:app:assembleDebug` 成功；`aapt2 dump badging`：`dev.bikram.obtainx`、versionCode 30000、versionName v3、minSdk 26、compileSdk 37。
+- 字符串：`values` 与 `values-zh-rCN` 各 306 个键、键集合一致（分类相关键已删除，安装方式相关键在 `installer_extra.xml`）。
+- Release 正式签名已完成（2026-12-24 15:03）：通过 `OBTAINX_*` 环境变量注入 `signing/obtainx-release.jks` 后 `:app:assembleRelease` 成功，`apksigner verify` 确认 v2/v3 签名通过，证书 SHA-256 `0caefb073a5ff7d179fd2ffcd9a766b6242006f9bb98e177d4e6465cec7b8fe1` 与原正式包一致。
+- 未做：真机/模拟器端到端验证（Shizuku 授权与流式安装（不含静默卸载，卸载走系统确认）、第三方安装器交接与返回刷新、Root 安装/卸载、排序切换、主题切换、旧备份回导）。
+
+**v3 新增 / 变更文件**：
+
+| 文件 | 类型 | 说明 |
+| --- | --- | --- |
+| `data/AppSorting.kt` | 新增 | `enum AppSort(id)`、`DEFAULT = NAME_ASC`、`LEGACY_PINNED_FIRST_ID`、`fromId`、`sortApps(states, sort)` |
+| `data/ShizukuInstaller.kt` | 新增 | Shizuku 状态流（未安装/未运行/未授权/已授权）、权限请求、`install(apk)` 流式安装（120 秒超时，超时/取消销毁进程并回收管道线程）、`openManager`；不提供静默卸载 |
+| `data/ThirdPartyInstaller.kt` | 新增 | `ThirdPartyInstall` 纯函数（候选过滤、`actionFor`、`retain`、`cleanup`、APK 副本 24h）、`availableInstallers()`、`launch`、`ThirdPartyChooserActivity` |
+| `data/InstallCoordinator.kt` | 新增 | 单入口安装协调：队列、系统安装权限请求、按 `InstallMethod` 分派系统/Shizuku/Root/第三方、包名不匹配与目标变更检测、`HandedOff` |
+| `data/Models.kt`、`data/AppStore.kt`、`data/BackupCodec.kt` | 修改 | 删除 `category`/`paletteStyle`/`keyColorIndex`；新增 `InstallMethod`、`Settings.installMethod`、`thirdPartyInstallerPackage`、`sortMode`；主题归一化；备份兼容旧字段 |
+| `ObtainXViewModel.kt` | 修改 | 经 `InstallCoordinator` 安装；`appStates` 单点排序；Shizuku/第三方/Root 状态流；`updateSettings` 同步 `rootInstall` 与触发检测；卸载按安装方式分派（仅 Root 且可用时走 `su`，其余走系统 `ACTION_DELETE`） |
+| `ui/AppListScreen.kt`、`ui/Components.kt` | 修改 | 排序按钮与排序对话框；删除分类筛选、分类徽标；`appSortLabel()` |
+| `ui/SettingsScreen.kt` | 修改 | 安装方式下拉 4 项、Shizuku 状态行、首选第三方安装器下拉与刷新、Root 状态行；外观仅主题/语言/模糊 |
+| `ui/Theme.kt`、`ui/AddAppScreen.kt`、`ui/AppDetailScreen.kt`、`ui/BackupScreen.kt` | 修改 | 去除 Monet；去除分类输入/徽标/统计 |
+| `AndroidManifest.xml`、`res/xml/file_paths.xml` | 修改/新增 | Shizuku 权限与 Provider、`REQUEST_INSTALL_PACKAGES`、`ThirdPartyChooserActivity`、FileProvider |
+| `data/CategoryManager.kt`、`res/values*/categories.xml`、`CategoriesTest.kt` | 删除 | 文件夹/分类分组功能整体移除 |
+| `app/build.gradle.kts` | 修改 | 版本 30000 / `v3`；新增 `dev.rikka.shizuku:api:13.1.5`、`dev.rikka.shizuku:provider:13.1.5` |
+| 测试 | 新增/修改 | `AppSortingTest` 10、`InstallMethodsTest` 17、`ThemeSettingsTest` 6；`BackupCodecTest` 7、`InstallQueueTest` 8、`RootInstallerTest` 5 等更新，合计 79 |
+| 文档 | 修改 | `VERSION.md`、`docs/RELEASE.md`、本文档 §0.7 与相关章节同步到 v3 |
+
 ---
 
 ## 1. 项目定位与功能范围
@@ -137,25 +177,25 @@
 
 - 上游 ObtainX 是 Flutter 应用（`lib/` 下约 165 个 Dart 文件），无法直接复用 miuix（Kotlin/Compose Multiplatform 库），因此本项目属于**功能等价的子集重写**，不是原仓库的 UI 层替换分支。
 - 应用形态：单 Activity、单 ViewModel、无第三方导航库/DI 框架的轻量 Compose 应用；数据全部保存在本机（SharedPreferences + 应用私有目录），无自建后端。
-- 版本标识：`versionName = "2.37.0-miuix"`、`versionCode = 23700`（对齐上游 2.37.0 版本线）`[已确认]`。
+- 版本标识：`versionName = "v3"`、`versionCode = 30000`（v3 更新，基线为上游 2.37.0 版本线 23701）`[已确认]`。
 
 ### 1.2 功能范围
 
 | 能力域 | 已实现能力 | 状态 | 主要代码位置 |
 | --- | --- | --- | --- |
-| 应用跟踪列表 | 卡片列表（图标、名称、作者、来源、版本状态）、置顶优先排序、分类筛选 Chip、空状态引导、底部 Tab 更新数角标 | `[已确认]` `[已验证]` | `ui/AppListScreen.kt`、`ObtainXViewModel.appStates` |
-| 添加应用 | 自动识别来源、解析并入库、预发布开关、高级选项（显示名覆盖、版本正则、APK 过滤正则、分类）、重复 URL 拦截 | `[已确认]` `[已验证]`（GitHub、F-Droid） | `ui/AddAppScreen.kt`、`ObtainXViewModel.addApp` |
+| 应用跟踪列表 | 卡片列表（图标、名称、作者、来源、版本状态）、主页排序（名称 A → Z（默认）/ 名称 Z → A / 最近添加 / 最近检查 / 有更新优先；置顶始终最前）、空状态引导、底部 Tab 更新数角标；分类筛选已删除 | `[已确认]`（排序有 JVM 单测）；真机 `[未验证]` | `ui/AppListScreen.kt`、`data/AppSorting.kt`、`ObtainXViewModel.appStates` |
+| 添加应用 | 自动识别来源、解析并入库、预发布开关、高级选项（显示名覆盖、版本正则、APK 过滤正则；分类输入已删除）、重复 URL 拦截 | `[已确认]`；GitHub、F-Droid 基线 `[已验证]` | `ui/AddAppScreen.kt`、`ObtainXViewModel.addApp` |
 | 来源解析 | GitHub Releases、F-Droid、GitLab Releases、Codeberg/Gitea Releases、直链 APK、HTML 页 `.apk` 链接 | `[已确认]`；GitHub/F-Droid `[已验证]`；GitLab/Codeberg/直链/HTML 仅核对过接口形态或静态逻辑，`[未验证]` 端到端 | `data/Sources.kt` |
 | 更新检测 | 自然版本号比较、预发布/草稿过滤、跳过指定版本、启动时静默全量检查、下拉刷新全量检查、单个检查、全部更新 | `[已确认]`；全量/单个 `[已验证]`；`updateAll` 逻辑 `[未验证]` 端到端 | `data/VersionCompare.kt`、`ObtainXViewModel.refreshAll/refreshApp/updateAll` |
-| 下载与安装 | 流式下载含进度、APK ZIP 头校验、解析 APK 包名/版本、`PackageInstaller` 会话安装、未知来源权限引导与恢复后续装、安装结果回调 | `[已确认]` `[已验证]`（完成过一次真实 APK 安装） | `data/Installer.kt`、`ObtainXViewModel.performDownloadAndInstall` |
-| 应用详情 | 版本信息卡、状态徽标、Release Notes、选项编辑弹窗、删除确认弹窗、打开应用、卸载（系统界面）、打开源页面、复制 APK 链接 | `[已确认]` | `ui/AppDetailScreen.kt` |
-| 外观主题 | 6 种主题模式（System/Light/Dark 及三种 Monet）、10 种调色板风格、8 种强调色种子、miuix 组件随主题联动 | `[已确认]` `[已验证]` | `ui/Theme.kt`、`ui/SettingsScreen.kt` |
-| 设置 | 主题三项、启动检查开关、新应用默认预发布开关、立即检查全部、关于与外部链接 | `[已确认]` | `ui/SettingsScreen.kt` |
-| 备份/恢复 | SAF 选择位置导出 JSON、导入合并去重（支持本应用格式与 Obtainium/ObtainX 导出格式） | `[已确认]` `[已验证]` | `ui/BackupScreen.kt`、`ObtainXViewModel.buildBackupJson/importBackup*` |
+| 下载与安装 | 流式下载含进度、APK ZIP 头校验、解析 APK 包名/版本、四种安装方式（系统安装器 `PackageInstaller` 会话、Shizuku 静默安装（仅安装，不提供静默卸载；超时/取消销毁进程并清理管道）、第三方安装器交接、Root `su` 可选）、未知来源权限引导与恢复后续装、安装结果回调；第三方交接记为 `HandedOff` | `[已确认]`（JVM 单测覆盖方法分派与第三方保留/清理）；真机四种方式 `[未验证]` | `data/Installer.kt`、`data/InstallCoordinator.kt`、`data/ShizukuInstaller.kt`、`data/ThirdPartyInstaller.kt`、`ObtainXViewModel` |
+| 应用详情 | 版本信息卡、状态徽标、Release Notes、选项编辑弹窗、删除确认弹窗、打开应用、卸载（系统界面 / Root（su），Shizuku 与其余方式均走系统界面；Root 失败或不可用回退系统界面）、打开源页面、复制 APK 链接；分类徽标与分类编辑已删除 | `[已确认]` | `ui/AppDetailScreen.kt` |
+| 外观主题 | 3 种主题模式（System/Light/Dark）、miuix 组件随主题联动；已去除 Monet 动态取色/调色板/强调色种子 | `[已确认]` | `ui/Theme.kt`、`ui/SettingsScreen.kt` |
+| 设置 | 主题三项、语言、模糊开关、启动检查开关、新应用默认预发布开关、立即检查全部、安装方式（系统安装器 / Shizuku / 第三方安装器 / Root，含 Shizuku 状态与授权、首选第三方安装器与刷新、Root 状态）、关于与外部链接 | `[已确认]` | `ui/SettingsScreen.kt` |
+| 备份/恢复 | SAF 选择位置导出 JSON、导入合并去重（支持本应用格式与 Obtainium/ObtainX 导出格式）；不含分类字段与设备级安装偏好，旧备份中的 `category`/`categories`/`rootInstall` 等被忽略 | `[已确认]`（`BackupCodecTest` 7 项） | `ui/BackupScreen.kt`、`data/BackupCodec.kt`、`ObtainXViewModel.buildBackupJson/importBackup*` |
 
 ### 1.3 明确不包含（与上游 ObtainX 的差距）
 
-以下能力在上游 README/源码中存在，但**本仓库没有实现**，开发时不要假设可用：后台定时/WorkManager 检查与通知、除 6 类外的其它应用商店源（APKPure、APKMirror、Aptoide、酷安、华为/三星/vivo 商店、RustStore、Telegram 等）、批量从设备已安装应用导入、F-Droid 仓库搜索、动态文件夹与自动分类规则、On-Demand Only 模式、左右滑动行手势、删除撤销（Undo Snackbar）、自定义/备份应用图标、构建验证与 VirusTotal 扫描、Shizuku 静默安装、GitHub Stars 导入、多语言界面、应用自身的自更新。
+以下能力在上游 README/源码中存在，但**本仓库没有实现**，开发时不要假设可用：除 6 类外的其它应用商店源（APKPure、APKMirror、Aptoide、酷安、华为/三星/vivo 商店、RustStore、Telegram 等）、批量从设备已安装应用导入、F-Droid 仓库搜索、On-Demand Only 模式、左右滑动行手势、自定义/备份应用图标、构建验证与 VirusTotal 扫描、GitHub Stars 导入、应用自身的自更新。说明：后台检查与通知、删除撤销 Snackbar、GitHub Token、深色启动背景、Root 静默安装已在基线/增量中实现；Shizuku 与第三方安装器在 v3 实现；分类/文件夹分组（含动态文件夹与自动分类规则）在 v3 整体删除，不是“未实现”，也不应恢复。
 
 ---
 
@@ -187,7 +227,7 @@ projects/ObtainX-Miuix/
         │   │   │   ├── VersionCompare.kt    # 版本号比较算法（126 行）
         │   │   │   └── ImageLoader.kt       # 远程图标/已安装图标内存缓存（73 行）
         │   │   └── ui/
-        │   │       ├── Theme.kt             # 主题、配色模式/调色板/强调色清单（49 行）
+        │   │       ├── Theme.kt             # 主题、配色模式（跟随系统/浅色/深色）
         │   │       ├── Components.kt        # AppIcon / StatusBadge / FilterChip（88 行）
         │   │       ├── AppListScreen.kt     # 首页列表（377 行）
         │   │       ├── AddAppScreen.kt      # 添加页（253 行）
@@ -312,15 +352,15 @@ projects/ObtainX-Miuix/
 **内部实现要点**：
 
 - `applyRelease(cur, rel)`：把 `AppRelease` 合并进 `TrackedApp`（空字符串字段不覆盖旧值；`iconUrl` 仅远端非空时覆盖；清空 `lastError`；写入 `lastCheckedAt`）。
-- `performDownloadAndInstall(appId)`（`private suspend`）：见 §5.3 链路 4；`busyInstalling` 在方法进入时加入、`finally` 移除；`pendingInstall` 挂起的数据为 `PendingInstall(appId, version, filePath)`。
-- `onInstallEvent`：成功 → 写 `installedVersion`（事件 version 为空时回退 `latestVersion`）、清 `lastError`、`InstalledIconCache.clear()`、`refreshInstalledVersions()`、发 Snackbar；失败 → 清图标缓存并发 Snackbar，不修改已安装版本。
+- `performDownloadAndInstall(appId)`（`private suspend`）：委托 `InstallCoordinator.install(appId)`（见 §5.3 链路 4）；`busyInstalling` 由 `InstallQueue` 维护；旧的 `pendingInstall` 暂存已移除，系统安装权限由 `InstallCoordinator` 内的 `InstallPermission` 请求并在返回前台后继续。
+- `onInstallEvent`：成功 → 写 `installedVersion`（事件 version 为空时回退 `latestVersion`）、清 `lastError`、`InstalledIconCache.clear()`、`refreshInstalledVersions()`、发 Snackbar；`HandedOff`（APK 已交给第三方安装器）→ 不写 `installedVersion`、仅提示 `msg_install_handed_off`，回到前台由 `onAppResume` 刷新真实已装版本；失败 → 清图标缓存并发 Snackbar，不修改已安装版本。
 - `refreshAll`/`updateAll` 均有 `if (refreshing.value) return` 防重入；`refreshApp` 用 `checking` 集合按 id 防重入；`performDownloadAndInstall` 用 `busyInstalling` + `downloading` 防重入。
 - `deleteApp` 仅移除跟踪记录，**不会卸载已安装应用**，也无撤销。
 - `skipVersion` 为切换语义：当前 `skipVersion == latestVersion` 时再次点击会取消跳过。
 
 ### 4.3 `data/Models.kt`
 
-定义 `SourceType`、`TrackedApp`、`AppRelease`、`Settings`、`UpdateStatus`、`AppUiState`、`SourceException`（字段详见 §6.1）。
+定义 `SourceType`、`TrackedApp`、`AppRelease`、`Settings`、`InstallMethod`、`UpdateStatus`、`AppUiState`、`SourceException`（字段详见 §6.1）。`AppSort` 与 `sortApps` 位于 `data/AppSorting.kt`。
 
 ### 4.4 `data/AppStore.kt`
 
@@ -335,7 +375,7 @@ projects/ObtainX-Miuix/
 
 包含 `object HttpClient` 与 `object SourceResolver`。
 
-**HttpClient**：单例 `OkHttpClient`，`connectTimeout=20s`、`readTimeout=30s`、`callTimeout=45s`，跟随重定向与 SSL 重定向，`retryOnConnectionFailure(true)`；`USER_AGENT = "ObtainX-Miuix/2.37.0"`；`GITHUB_ACCEPT = "application/vnd.github+json"` `[已确认]`。
+**HttpClient**：单例 `OkHttpClient`，`connectTimeout=20s`、`readTimeout=30s`、`callTimeout=45s`，跟随重定向与 SSL 重定向，`retryOnConnectionFailure(true)`；`USER_AGENT = "ObtainX-Miuix/v3"`；`GITHUB_ACCEPT = "application/vnd.github+json"` `[已确认]`。
 
 **来源识别顺序**（`detectSource(rawUrl)`，输入先 `trim()`，`[已确认]`）：
 
@@ -377,7 +417,7 @@ projects/ObtainX-Miuix/
 ### 4.6 `data/Installer.kt`
 
 - 常量：`ACTION_INSTALL_STATUS = "dev.bikram.obtainx.action.INSTALL_STATUS"`、`EXTRA_APP_ID`、`EXTRA_VERSION`。
-- `sealed interface InstallEvent { Success(appId, version); Failed(appId, message) }`；`object InstallBus { events: MutableSharedFlow<InstallEvent>(extraBufferCapacity=32) }`。
+- `InstallEvent` 三种终态：`Success(appId, version, viaRoot=false, viaShizuku=false)`、`HandedOff(appId, version)`（已交给第三方安装器，不等于安装成功）、`Failed(appId, message)`；`InstallBus.events: MutableSharedFlow<InstallEvent>(extraBufferCapacity=32)`。
 - `InstallResultReceiver : BroadcastReceiver`：校验 action；读取 `PackageInstaller.EXTRA_STATUS`：
   - `STATUS_PENDING_USER_ACTION`：取出 `Intent.EXTRA_INTENT` 并 `addFlags(FLAG_ACTIVITY_NEW_TASK)` 后 `startActivity`（系统安装确认页）；
   - `STATUS_SUCCESS`：`InstallBus.events.tryEmit(Success(appId, version))`；
@@ -387,6 +427,18 @@ projects/ObtainX-Miuix/
   - `canInstall()` → `packageManager.canRequestPackageInstalls()`（失败默认 `false`）。
   - `suspend fun download(app): File`（`Dispatchers.IO`）：校验 `latestApkUrl`；下载到 `filesDir/apks/{appId}.apk.part`；总长取 HTTP `Content-Length`（>0）否则 `app.latestApkSize`，未知则不报百分比；64KB 缓冲；每累计 >128KB 或完成时更新一次进度；完成后校验前两字节为 `PK`（否则删除临时文件并抛 `SourceException("Downloaded file is not a valid APK")`）；重命名为 `{appId}.apk`；`finally` 移除 `downloading` 与 `progress` 条目。**没有断点续传、大小上限和哈希校验**。
   - `installApk(appId, version, file)`：`PackageInstaller.SessionParams(MODE_FULL_INSTALL)` + `setSize`；创建会话并写入 `base.apk`；目标为显式指向 `InstallResultReceiver` 的 `PendingIntent.getBroadcast(..., FLAG_UPDATE_CURRENT or FLAG_MUTABLE)`（携带 `EXTRA_APP_ID`、`EXTRA_VERSION`）；`session.commit(intentSender)`；随后 `session.use` 关闭会话。**不等待也不阻塞**，结果异步回流；系统安装确认/失败与否由 Receiver 反馈。
+
+- `InstallQueue`（`data/InstallQueue.kt`）：按 appId 串行化并维护 `busyInstalling`；`InstallBatch` 记录同批授权拒绝与超时；`InstallPermission` 负责系统安装权限请求与返回前台后的续接。
+
+### 4.6.1 `data/InstallCoordinator.kt`、`data/ShizukuInstaller.kt`、`data/ThirdPartyInstaller.kt`
+
+- `InstallCoordinator.install(appId, batch)`：单入口安装。校验目标仍匹配（`TrackedApp.matches`：id/url/sourceType/packageName/latestApkUrl/latestVersion/latestVersionCode/预发布与正则/跳过版本；纯展示字段变化不失效，不匹配报 `install_target_changed`）→ 经 `installer.withDownload(app)` 下载并清理临时 APK → 解析 APK 元数据（无效 APK `err_not_valid_apk`、已知包名不匹配 `install_package_mismatch`）→ 按 `InstallMethod.fromId(settings.installMethod)` 分派：
+  - `SHIZUKU`：`shizukuInstaller.install(file)` → `Success(viaShizuku=true)` / `Unavailable` → `install_shizuku_unavailable` / `Failed` → `install_shizuku_failed`。
+  - `THIRD_PARTY`：`retainApkForThirdParty` 复制到 `filesDir/third_party_install/` → `thirdPartyInstaller.launch(retained, settings.thirdPartyInstallerPackage)` → 成功 `HandedOff`；无可用安装器则删除副本并 `install_no_third_party_app`，交接失败 `install_handoff_failed`。
+  - `ROOT`：`rootAvailable` 为 null 时先检测；可用则 `rootInstaller.install(file)`，`Unavailable` 置 `rootAvailable=false` 并提示 `msg_root_unavailable_fallback` 后落入系统路径，`Failed` 报 `msg_root_install_failed`。
+  - `SYSTEM`（以及 ROOT 不可用时的回退）：`installer.canInstall()` 为 false 时经 `InstallPermission` 请求授权（同批已拒绝则直接失败；超时 `install_permission_timeout`）；授权后 `installer.installApk`。
+- `ShizukuInstaller`（`data/ShizukuInstaller.kt`）：`MANAGER_PACKAGE = moe.shizuku.privileged.api`，`DOWNLOAD_PAGE = https://github.com/RikkaApps/Shizuku/releases/latest`；状态以 `Shizuku.pingBinder()` 且服务运行 + `checkSelfPermission()` 已授权为准（Sui 等仅提供 binder 的环境同样适用）；`start()/stop()` 注册/注销 `Shizuku.OnBinderReceivedListener`、`OnBinderDeadListener`、`OnRequestPermissionResultListener`；`requestPermission()`（请求码 4107）、`openManager()`；**仅安装，不提供静默卸载**：`install(apk)` 以 `sh -c "pm install -S <size> -r -d"` 启动 Shizuku 远程 shell，把 APK 流式写入 stdin，并用守护线程并发排空 stdout/stderr，结果用 `RootCommand.parseResult` 解析。`ShizukuShell.timeoutFor` 为安装命令设置 120 秒超时、其他命令默认 60 秒（卸载命令的超时条目仅保留在纯函数命令策略中，UI 卸载不调用 Shizuku）；超时、协程取消或异常时在 `finally` 执行 `process.destroy()`、关闭 stdin/stdout/stderr 管道，并限时 `join` 等待/读/写线程，避免挂起占用全局安装队列。UI 的卸载仅 `InstallMethod.ROOT` 且 `rootAvailable` 时走 `RootInstaller`；Shizuku 与其他方式均打开系统 `ACTION_DELETE` 确认。
+- `ThirdPartyInstaller`（`data/ThirdPartyInstaller.kt`）：`ThirdPartyInstall` 常量 `DIR_NAME="third_party_install"`、`MAX_AGE_MS=24h`、`MIME_TYPE="application/vnd.android.package-archive"`；`actionFor(supportsInstallPackage, supportsView)` 优先 `ACTION_INSTALL_PACKAGE`，否则 `ACTION_VIEW`；`candidates(uri)` 通过 `queryIntentActivities(MATCH_DEFAULT_ONLY)` 收集，`isThirdPartyCandidate(pkg, ownPackage, isSystemApp)` 排除自身、系统应用与已知系统/OEM 安装器包名；`retain(source, dir)`、`cleanup(dir, now, maxAgeMs)`、`retainApkForThirdParty`/`deleteRetainedApk`；`launch(apk, preferredPackage)` 在首选包命中时直接向该包授权并 `startTarget` 启动目标安装器；否则启动 `ThirdPartyChooserActivity`（清单注册，extra `apk_path`），用户选定后仅向所选包授权并启动。`startTarget` 设置 `setDataAndType(uri, MIME_TYPE)` + `FLAG_GRANT_READ_URI_PERMISSION | FLAG_ACTIVITY_NEW_TASK` 并 `grantUriPermission(pkg, uri, FLAG_GRANT_READ_URI_PERMISSION)`，失败时撤销授权；`probeUri()` 使用 FileProvider 探测候选。
 
 ### 4.7 `data/VersionCompare.kt`
 
@@ -412,13 +464,13 @@ projects/ObtainX-Miuix/
 
 | 文件 | 导出符号 | 职责与要点 |
 | --- | --- | --- |
-| `Theme.kt` | `AccentChoices`（8 项 `Pair<String, Color?>`，首项 `null` 表示跟随系统壁纸）、`ThemeModeLabels`（6 项，顺序与 `ColorSchemeMode.entries` 一致：System/Light/Dark/MonetSystem/MonetLight/MonetDark）、`PaletteLabels`（10 项，顺序与 `ThemePaletteStyle.entries` 一致）、`ObtainXTheme(settings, content)` | 由 `settings.themeMode/paletteStyle/keyColorIndex` 构造 `ThemeController(colorSchemeMode, keyColor, colorSpec = Spec2021, paletteStyle)` 并包裹 `MiuixTheme(controller)`；索引越界均 `coerceIn`/`getOrNull` 保护。`keyColor` 仅在 Monet 模式下影响配色（非 Monet 模式使用 miuix 静态 lightColorScheme/darkColorScheme）`[已确认]` |
-| `Components.kt` | `AppIcon(app, size=52.dp)`、`StatusBadge(text, container, content)`、`FilterChip(text, selected, onClick)` | 通用小组件；`AppIcon` 圆角 30% 裁切、`ContentScale.Crop`；`FilterChip` 用 `foundation.clickable` |
-| `AppListScreen.kt` | `AppListContent(vm, states, refreshing, downloading, progress, busyInstalling, onOpenDetail, onGoAdd)` | 分类 Chip 行（分类来源：所有应用非空 `category` 去重排序；`selectedCategory` 为 `rememberSaveable`，分类不存在时视为 All；筛选在内存完成）+ `PullToRefresh(onRefresh=vm.refreshAll())` 包裹 `LazyColumn`（`contentPadding` top 8dp / bottom 20dp，卡片间距 10dp）。空列表显示 `EmptyState`（"Add your first app" → `onGoAdd`）。卡片 `AppCard`：左侧 `AppIcon`，名称+置顶图标、`author · sourceType.short`（去重）、状态行（下载中：百分比 + `LinearProgressIndicator`；安装中：`Installing…`；有更新：`Update` 徽标 + `installed → latest`；已最新：`Up to date · 版本`；否则 `Latest 版本` 或 `Not installed`；非"有更新/未安装"状态且有 `lastError` 时显示红色单行错误）；右侧动作：下载/安装中显示百分比或 `…`；`UPDATE_AVAILABLE` → `Button("Update")`；`NOT_INSTALLED && latestApkUrl != null` → `Button("Install")`；`UP_TO_DATE && installedVersion != null` → `TextButton("Open")`；底部提示 "Pull down to check all apps for updates" |
-| `AddAppScreen.kt` | `AddAppContent(vm, defaultIncludePrereleases, onAdded)` | 本地状态全部 `rememberSaveable`：`url`、`includePrereleases`（初始值取全局默认）、`showAdvanced`、`nameOverride`、`versionRegex`、`apkFilterRegex`、`category`，以及普通 `loading`/`error`。输入时 `SourceResolver.describeSource(url)` 显示 `Detected: xxx` 徽标。选项卡：预发布 `SwitchPreference`、`ArrowPreference("Advanced options")` 展开 4 个 `TextField`。提交调用 `vm.addApp(...)`；成功清空表单并 `onAdded()`（切回 Apps Tab），失败在错误卡显示 `msg`。`Add app` 按钮 `enabled = !loading && url.isNotBlank()`，加载中文案 "Resolving source…" 并显示不确定进度条；下方列出 6 类支持来源说明 |
-| `AppDetailScreen.kt` | `AppDetailContent(vm, state, checking, downloading, progress, busy)` | `LazyColumn` 分块：① 头部卡（`AppIcon` 64dp、名称、`author · sourceType.label`、状态徽标 + 分类徽标）；② 版本卡（`DetailRow`：Installed version / Latest version / Released / Package / APK size（有值时）/ Last checked（`yyyy-MM-dd HH:mm`）；动作区按下载/安装/空闲切换：`UPDATE_AVAILABLE` → 主按钮 `Update to {latest}`，`NOT_INSTALLED` → `Install [version]`，`UP_TO_DATE` → `Open`；次行 `Check now`（`checking` 时文案 "Checking…" 且禁用）与 `Uninstall`（仅已安装时出现）；无 `latestApkUrl` 时显示提示文案）；③ 错误卡（`lastError` 非空，`errorContainer` 配色）；④ Release notes 卡（非空时显示，`maxLines = 14`）；⑤ Options 卡（`Include pre-releases` 开关 → `vm.setIncludePrereleases`（会触发静默刷新）；`Pin to top` 开关 → `vm.togglePin`；`Edit options` → 打开编辑弹窗；`Skip latest version` → `vm.skipVersion`，`latestVersion == null` 时禁用）；⑥ Source 卡（`Open in browser` → `vm.openUrl`；`Copy APK link` → 直接取 `ClipboardManager` 写入剪贴板，无链接时禁用）；⑦ `Remove app` 按钮 → 删除确认弹窗。**编辑弹窗**（`OverlayDialog`，每次打开按 `remember(app.id, showEdit)` 重置）：Display name / Version regex / APK asset filter regex / Category 四个 `TextField` + `Include pre-releases` 开关 + Cancel/Save（Save → `vm.updateOptions` 并关闭）；**删除弹窗**：Cancel/Remove（Remove → `vm.deleteApp` 并关闭，返回列表由 `ObtainXApp` 的 LaunchedEffect 处理）。选中文字/复制 notes 等未实现 |
-| `BackupScreen.kt` | `BackupContent(vm)` | `ActivityResultContracts.CreateDocument("application/json")` 导出（建议文件名 `obtainx-backup-yyyyMMdd-HHmm.json`，`SimpleDateFormat(..., Locale.US)`）；`OpenDocument()` 导入（MIME：`application/json`、`text/plain`、`*/*`）。界面：库统计卡（`N tracked apps · X pinned · Y categories`）、Export/Import 两个 `ArrowPreference`、兼容性说明卡、当前设置卡（主题标签 + 预发布默认/启动检查开关态）。导出/导入结果通过 Snackbar 提示 |
-| `SettingsScreen.kt` | `SettingsContent(vm, settings)` | Appearance 卡：`OverlayDropdownPreference` × 3（Theme、Palette style、Accent color，各自 `onSelectedIndexChange` 调 `vm.updateSettings { copy(...) }`）；Updates 卡：`SwitchPreference` × 2（Check for updates on launch；Include pre-releases for new apps）+ `ArrowPreference("Check all apps now")`；About 卡：版本说明文本 + 两个外部链接 `ArrowPreference`（上游 ObtainX 仓库、miuix 仓库） |
+| `Theme.kt` | `LocalAppDarkMode`、`themeModeLabels()`（3 项：跟随系统/浅色/深色）、`ObtainXTheme(settings, content)` | 由 `settings.themeMode`（经 `AppStore.normalizeThemeMode` 归一化到 0..2）构造 `ThemeController(colorSchemeMode, colorSpec = ThemeColorSpec.Spec2025)` 并包裹 `MiuixTheme(controller)`；不再包含 Monet 动态取色、调色板风格与强调色种子 `[已确认]` |
+| `Components.kt` | 共享 UI 组件：`StatusBadge`、`EmptyState`、`SectionHeader`、`InfoRow`、`ValueRow`、`ToggleRow`、`GlassCard`、`GradientBackground` 等；v3 新增 `appSortLabel(sort)` 映射排序名称 |
+| `AppListScreen.kt` | 主页卡片列表：搜索、状态筛选、下拉刷新、排序入口（顶栏排序按钮 + 列表上方「排序：<当前方式>」）与排序对话框（5 种 `AppSort`）、空状态、卡片操作（更新/跳过/打开/详情/置顶）；分类筛选、分类徽标与文件夹分组已删除 |
+| `AddAppScreen.kt` | 添加应用页：URL 输入与来源预览、显示名覆盖、预发布开关、高级选项（版本正则、APK 过滤正则）；分类输入已删除 |
+| `AppDetailScreen.kt` | 详情页：版本信息、状态徽标、Release Notes、选项编辑、打开/卸载/更新/删除/跳过/置顶、复制链接、源页面；分类徽标与分类编辑已删除；卸载按安装方式分派 |
+| `BackupScreen.kt` | 备份/恢复页：导出到 SAF、从 SAF 导入、合并统计与结果提示；文案不含分类 |
+| `SettingsScreen.kt` | 设置页：外观（主题三项/语言/模糊）、更新（启动检查/默认预发布/立即检查全部）、安装方式（四选一 + Shizuku 状态与授权 + 首选第三方安装器与刷新 + Root 状态）、关于；Monet 调色相关下拉已删除 |
 
 **miuix 组件依赖的实际 API 形态**（升级 miuix 时重点核对，`[已确认]`）：`TopAppBar` 在代码中用的是 `SmallTopAppBar(title, subtitle, navigationIcon, actions)`；按钮 `Button(onClick, modifier, enabled, minHeight, insideMargin, colors)` 的 `content` 为 `RowScope`；`Text` 来自 `top.yukonga.miuix.kmp.basic.Text`；`OverlayDialog(show, title, summary, onDismissRequest, content)` 依赖 `Scaffold` 默认提供的 `MiuixPopupHost`；`OverlayDropdownPreference` 弹层同样依赖该 popup host；图标通过 `top.yukonga.miuix.kmp.icon.MiuixIcons.Symbol.<Name>`（`miuix-icons-symbol`）获取。
 
@@ -461,13 +513,13 @@ ui/Components.kt ──▶ data.ImageLoader(rememberRemoteImage, InstalledIconCa
 
 ```
 用户输入 URL → 本地实时 describeSource(url) 显示 Detected 徽标
-点击 Add app → loading=true → vm.addApp(rawUrl, includePrereleases, nameOverride, versionRegex, apkFilterRegex, category, onResult)
+点击 Add app → loading=true → vm.addApp(rawUrl, includePrereleases, nameOverride, versionRegex, apkFilterRegex)（无 category 参数）→ SourceResolver.fetch → 成功：
   ├─ trim 空 → onResult(false, "Enter an app URL or package name")
   ├─ 重复判定：url.trimEnd('/').lowercase() 与现有 apps 相同 → onResult(false, "<name> is already tracked")
   └─ viewModelScope.launch
        ├─ type = detectSource(url)；seed = TrackedApp(id=newId, url, type, name="", includePrereleases, versionRegex?, apkFilterRegex?)
        ├─ rel = SourceResolver.fetch(seed)  // Dispatchers.IO
-       ├─ app = applyRelease(seed, rel).copy(name = nameOverride 非空覆盖 else rel.name else url, author=rel.author, category?, addedAt=now)
+├─ app = applyRelease(seed, rel).copy(includePrereleases=…, versionRegex=…, apkFilterRegex=…, addedAt=now)（不再写 category）
        ├─ store.upsert(app)  → apps StateFlow 更新 → appStates 重算
        ├─ refreshInstalledVersions()
        ├─ _messages.tryEmit("Added <name> <version>")
@@ -490,7 +542,7 @@ launch:
   refreshInstalledVersions()；refreshing=false
   updatable = store.apps 中 appStates 状态为 UPDATE_AVAILABLE 且 latestApkUrl 非空者
   updatable 为空 → Snackbar "All apps are up to date" 结束
-  否则 Snackbar "Updating N app(s)…" → 逐个 performDownloadAndInstall(app.id) → delay(350)
+否则 Snackbar "Updating N app(s)…" → 逐个 performDownloadAndInstall(app.id) → delay(350) → 若返回 HandedOff 或本批授权被拒则停止本批（msg_batch_handed_off / 授权提示）→ 汇总 Snackbar（失败/完成）
 ```
 
 > `[未验证]` 多应用连续提交安装会话时依赖系统 `PackageInstaller` 的队列与确认弹窗行为，未在真实设备完整走过两个以上应用的连续安装。
@@ -499,20 +551,27 @@ launch:
 
 ```
 下载并安装（列表 Update/Install、详情 Update/Install、updateAll）
-  └─ vm.performDownloadAndInstall(appId)  [busyInstalling += appId]
-       1. latestApkUrl 为空 → Snackbar + false
-       2. installer.download(app)  // IO：filesDir/apks/{id}.apk(.part)，进度→downloadProgress
-       3. PackageManager.getPackageArchiveInfo(file) → packageName、versionName（失败则 null/回退 latestVersion）
-       4. store.update(id){ packageName = 解析出的包名 ?: 原值 }
-       5. installer.canInstall() 为 false：
-            pendingInstall = (appId, version, filePath)
-            events.tryEmit(UiEvent.RequestInstallPermission) → ObtainXApp 弹 Snackbar 并 openInstallPermissionSettings()
-            返回 false（busyInstalling 移除）
-          用户授权后回到应用 → onResume → vm.onAppResume() → 重新检查 canInstall() → 若已授权：installer.installApk(pending...)（清理 pendingInstall）
-       6. 已授权：installer.installApk(appId, version, file)  // 创建会话写入 base.apk，commit(PendingIntent)
-       7. finally busyInstalling -= appId
-系统安装确认页 → 用户确认/取消
+  └─ vm.performDownloadAndInstall(appId)  [busyInstalling += appId；InstallQueue 按 appId 串行化]
+       └─ InstallCoordinator.install(appId, batch)
+            1. TrackedApp.matches(current) 为 false → Failed(install_target_changed)
+            2. installer.withDownload(app) → 下载到 filesDir/apks/{id}.apk(.part)（进度→downloadProgress），
+               getPackageArchiveInfo 解析 packageName / versionName；无效 APK 或已知包名不匹配 → Failed
+            3. 按 Settings.installMethod 分派：
+               SHIZUKU    → shizukuInstaller.install(file) → Success(viaShizuku=true)
+                            | Unavailable → Failed(install_shizuku_unavailable) | 其它失败 → Failed(install_shizuku_failed)
+               THIRD_PARTY→ retainApkForThirdParty（filesDir/third_party_install/）
+                            → thirdPartyInstaller.launch(retained, preferredPackage) → HandedOff（不写 installedVersion）
+                            | 无安装器 → 删除副本 + Failed(install_no_third_party_app)
+               ROOT       → rootAvailable 为 null 先检测；可用则 rootInstaller.install(file)
+                            | Unavailable → rootAvailable=false + msg_root_unavailable_fallback，落入系统路径
+                            | Failed → msg_root_install_failed
+               SYSTEM（及 ROOT 回退）→ installer.canInstall() 为 false 时经 InstallPermission 请求授权
+                            （emit UiEvent.RequestInstallPermission → MainActivity 拉起设置页；同批已拒绝/超时直接失败），
+                            授权后回到前台 onAppResume → 续接；已授权则 installer.installApk(...)（PackageInstaller 会话，commit(PendingIntent)）
+            4. finally：withDownload 清理临时 APK；busyInstalling -= appId
+系统安装确认页（仅 SYSTEM / ROOT 回退路径）→ 用户确认/取消
   └─ 广播 InstallResultReceiver（action=ACTION_INSTALL_STATUS）
+第三方安装器路径：首选包命中时直接向该包授权并 startTarget → 目标安装器；否则 ThirdPartyChooserActivity → 用户选定后仅向所选包授权并启动目标安装器（ACTION_INSTALL_PACKAGE 或 ACTION_VIEW + URI 读授权）。本应用不等待安装结果，回到前台由 onAppResume 刷新真实版本
        ├─ STATUS_PENDING_USER_ACTION → startActivity(EXTRA_INTENT) 弹出确认页
        ├─ STATUS_SUCCESS → InstallBus.events.emit(Success(appId, version))
        └─ 其它 → InstallBus.events.emit(Failed(appId, friendlyMessage))
@@ -531,7 +590,7 @@ ObtainXViewModel.onInstallEvent
 
 **链路 6：主题切换**
 
-`SettingsScreen` 下拉选择 → `vm.updateSettings { copy(themeMode/paletteStyle/keyColorIndex) }` → `AppStore.updateSettings` 写 prefs + `settings` StateFlow 发射 → `MainActivity.setContent` 中 `collectAsState()` 触发重组 → `ObtainXTheme(settings)` 重建 `ThemeController` → `MiuixTheme` 更新 `LocalColors` → 全部 miuix 组件变色。
+`SettingsScreen` 下拉选择 → `vm.updateSettings { copy(themeMode = …) }` → `AppStore.updateSettings` 写 prefs + `settings` StateFlow 发射 → `MainActivity.setContent` 中 `collectAsState()` 触发重组 → `ObtainXTheme(settings)` 重建 `ThemeController` → `MiuixTheme` 更新 `LocalColors` → 全部 miuix 组件变色。
 
 ### 5.4 线程模型
 
@@ -577,14 +636,17 @@ ObtainXViewModel.onInstallEvent
 | `apkFilterRegex` | `String? = null` | APK 资产名过滤正则（忽略大小写 contains 匹配） |
 | `skipVersion` | `String? = null` | 被跳过的最新版本标签 |
 | `pinned` | `Boolean = false` | 置顶 |
-| `category` | `String? = null` | 单个分类标签（非多分类） |
 | `addedAt` | `Long = now` | 添加时间戳（ms） |
 | `lastCheckedAt` | `Long? = null` | 最近检查时间戳（ms） |
 | `lastError` | `String? = null` | 最近一次检查失败消息（成功后清空） |
 
 **`AppRelease`**（来源解析结果）：`version`、`apkUrl`、`name`、`author`（以上必填），`packageName?`、`versionCode?`、`notes?`、`releaseDate?`、`iconUrl?`、`apkSize?`。
 
-**`Settings`**：`themeMode: Int = 0`（0..5 → `ColorSchemeMode.entries`）、`paletteStyle: Int = 0`（0..9 → `ThemePaletteStyle.entries`）、`keyColorIndex: Int = 0`（0..7 → `AccentChoices`）、`checkOnLaunch: Boolean = true`、`includePrereleasesDefault: Boolean = false`。
+**`Settings`**：`themeMode: Int = 0`（0 = 跟随系统、1 = 浅色、2 = 深色；旧 Monet 模式 3/4/5 加载时分别归一化为 0/1/2，未知值回退 0）、`checkOnLaunch: Boolean = true`、`includePrereleasesDefault: Boolean = false`、`rootInstall: Boolean = false`（仅为 `InstallMethod.ROOT` 的旧表示，加载/更新时与 `installMethod` 同步）、`installMethod: String = "system"`（`InstallMethod.fromId` 归一化，默认系统安装器）、`thirdPartyInstallerPackage: String? = null`（首选第三方安装器包名，null 表示每次询问）、`blurEnabled: Boolean = true`、`language: String = "system"`、`backgroundChecks: Boolean = false`（仅本机，不随备份恢复）、`sortMode: String = "name_asc"`（`AppSort.fromId` 归一化，默认名称升序）。v3 已移除 `paletteStyle`、`keyColorIndex` 与 `category`，旧偏好/备份中的这些键会被忽略。
+
+**`InstallMethod`**：`SYSTEM("system")`、`SHIZUKU("shizuku")`、`THIRD_PARTY("third_party")`、`ROOT("root")`。
+
+**`AppSort`**（`data/AppSorting.kt`）：`NAME_ASC("name_asc")`（默认）、`NAME_DESC("name_desc")`、`RECENTLY_ADDED("recently_added")`、`RECENTLY_CHECKED("recently_checked")`、`UPDATE_AVAILABLE_FIRST("update_available_first")`；`fromId` 将旧值 `pinned_first` 与未知值归一化为 `name_asc`。
 
 **`UpdateStatus`**：`NOT_INSTALLED` / `UP_TO_DATE` / `UPDATE_AVAILABLE`。**`AppUiState`**：`app: TrackedApp`、`installedVersion: String?`、`status: UpdateStatus`。**`SourceException(message)`**：`Exception` 子类，作为来源解析/下载的可展示错误。
 
@@ -595,26 +657,26 @@ ObtainXViewModel.onInstallEvent
 | 方法/属性 | 签名要点 | 行为摘要 |
 | --- | --- | --- |
 | `apps` / `settings` | `StateFlow<List<TrackedApp>>` / `StateFlow<Settings>` | 透传 `AppStore` |
-| `appStates` | `StateFlow<List<AppUiState>>` | 合并安装状态并排序（置顶优先、名称升序） |
+| `appStates` | `StateFlow<List<AppUiState>>` | 合并安装状态后由 `sortApps(states, AppSort.fromId(settings.sortMode))` 单点排序（置顶始终最前；默认名称升序；其它模式见 §4.3 / §6.1） |
 | `downloadProgress` / `downloading` | `StateFlow<Map<String, Float>>` / `StateFlow<Set<String>>` | 透传 `Installer`（key=appId） |
 | `installedVersions` | `MutableStateFlow<Map<String, String?>>` | key=packageName，值为系统 `versionName` 或 null |
 | `refreshing` / `checking` / `busyInstalling` | `MutableStateFlow<Boolean>` / `Set<String>` ×2 | 并发/忙碌状态 |
 | `messages` | `SharedFlow<String>` | 一次性提示（Snackbar 文案） |
-| `events` | `SharedFlow<UiEvent>` | 目前仅 `UiEvent.RequestInstallPermission` |
+| `events` | `SharedFlow<UiEvent>` | 仅 `UiEvent.RequestInstallPermission(requestId)`（系统安装权限引导，由 `MainActivity` 拉起设置页） |
 | `refreshInstalledVersions()` | `() -> Unit` | 重新查询所有带包名应用的系统安装版本 |
-| `onAppResume()` | `() -> Unit` | 刷新已安装版本；若存在 `pendingInstall` 且已获授权则续接安装 |
+| `onAppResume()` | `() -> Unit` | 刷新已安装版本；若存在待授权的系统安装请求且已获授权则由 `InstallPermission` 续接安装；同时刷新 Shizuku/Root 状态与第三方交接后的真实已装版本 |
 | `refreshApp(id, silent=false)` | `(String, Boolean) -> Unit` | 单应用检查（见 §5.3 链路 2） |
 | `refreshAll(silent=false)` | `(Boolean) -> Unit` | 全量串行检查；`silent` 时不发汇总 Snackbar，失败仍写 `lastError` |
-| `addApp(rawUrl, includePrereleases, nameOverride, versionRegex, apkFilterRegex, category, onResult)` | 末参 `(Boolean, String?) -> Unit`，在主线程回调 | 解析并新增；失败返回错误消息（含重复 URL 拦截） |
-| `updateOptions(id, name, versionRegex, apkFilterRegex, category, includePrereleases)` | 空串清除可选字段；`name` 空则保留原名 | 保存后提示 `Options saved` 并静默刷新 |
+| `addApp(rawUrl, includePrereleases, nameOverride, versionRegex, apkFilterRegex, onResult)` | 末参 `(Boolean, String?) -> Unit`，在主线程回调 | 解析并新增；失败返回错误消息（含重复 URL 拦截）；无 `category` 参数 |
+| `updateOptions(id, name, versionRegex, apkFilterRegex, includePrereleases)` | 空串清除可选字段；`name` 空则保留原名 | 保存后提示 `Options saved` 并静默刷新；无 `category` 参数 |
 | `setIncludePrereleases(id, value)` | | 修改并静默刷新 |
 | `togglePin(id)` / `skipVersion(id)` / `deleteApp(id)` | | 置顶切换 / 跳过版本切换 / 删除记录 |
-| `downloadAndInstall(appId)` | 非 suspend，内部 `launch` | 下载 + 安装流程入口 |
-| `updateAll()` | | 全部检查后逐个更新有更新的应用 |
-| `openApp(pkg)` / `openUrl(url)` / `uninstallApp(pkg)` / `openInstallPermissionSettings()` | | 通过 `ACTION_VIEW`/`ACTION_DELETE`/`ACTION_MANAGE_UNKNOWN_APP_SOURCES` 或 `getLaunchIntentForPackage` 拉起外部界面，失败时 Snackbar |
+| `downloadAndInstall(appId)` | 非 suspend，内部 `launch` | 下载 + 安装流程入口（委托 `InstallCoordinator`） |
+| `updateAll()` | 全部检查后逐个更新有更新的应用；遇到 `HandedOff` 或同批授权被拒绝时停止本批并提示 |
+| `openApp(pkg)` / `openUrl(url)` / `openSystemUninstall(pkg)` / `uninstallApp(pkg)` / `openInstallPermissionSettings()` | | `uninstallApp` 按 `installMethod` 分派：仅 Root 且可用 → `rootInstaller.uninstall`（不可用回退系统卸载）；其余（系统、Shizuku、第三方、Root 不可用）→ `openSystemUninstall`（`ACTION_DELETE` 系统确认）。`openApp` 用 `getLaunchIntentForPackage`，`openUrl` 用 `ACTION_VIEW`，失败时 Snackbar |
 | `buildBackupJson()` | `() -> String` | 生成备份 JSON（§6.6） |
-| `importBackup(text)` | `(String) -> Int` | 解析并合并，返回新增数量；非法输入抛异常（由调用方捕获） |
-| `updateSettings(transform)` | `((Settings)->Settings) -> Unit` | 透传 `AppStore.updateSettings` |
+| `importBackup(text)` | `(String) -> Int` | 解析并合并，返回新增数量；非法输入抛异常（由调用方捕获）；保留本机安装偏好与 `backgroundChecks` |
+| `updateSettings(transform)` | `((Settings)->Settings) -> Unit` | 透传 `AppStore.updateSettings`，并同步 `rootInstall = (installMethod == ROOT)`、刷新 Shizuku/Root/第三方安装器状态 |
 | `exportBackup(uri)` / `importBackupFrom(uri)` | `(Uri) -> Unit` | SAF 读写 + Snackbar 结果 |
 
 ### 6.3 `SourceResolver` 接口
@@ -633,15 +695,20 @@ ObtainXViewModel.onInstallEvent
 | 接收器类 | `dev.bikram.obtainx.data.InstallResultReceiver`（显式 `PendingIntent.getBroadcast`，请求码 = sessionId，`FLAG_UPDATE_CURRENT or FLAG_MUTABLE`） |
 | Intent extras | `EXTRA_APP_ID = "dev.bikram.obtainx.extra.APP_ID"`（String）、`EXTRA_VERSION = "dev.bikram.obtainx.extra.VERSION"`（String） |
 | 系统回传读取 | `PackageInstaller.EXTRA_STATUS`、`PackageInstaller.EXTRA_STATUS_MESSAGE`、`Intent.EXTRA_INTENT`（待用户确认的 Intent） |
-| 事件总线 | `InstallBus.events: MutableSharedFlow<InstallEvent>`（`Success(appId, version)` / `Failed(appId, message)`） |
-| 下载落盘 | `${filesDir}/apks/${appId}.apk`（临时文件 `.apk.part`，成功校验 `PK` 后重命名） |
+| 事件总线 | `InstallBus.events: MutableSharedFlow<InstallEvent>`（`Success(appId, version, viaRoot, viaShizuku)` / `HandedOff(appId, version)` / `Failed(appId, message)`） |
+| 下载落盘 | `${filesDir}/apks/${appId}.apk`（临时文件 `.apk.part`，成功校验 `PK` 后重命名）；`Installer.withDownload` 在下载/安装结束后清理临时 APK |
+| 系统安装会话 | `PackageInstaller.Session`（`Installer.installApk`）→ `commit(PendingIntent)` → `InstallResultReceiver` → `InstallBus` |
+| Shizuku | `ShizukuProvider`（`${applicationId}.shizuku`，权限 `moe.shizuku.manager.permission.API_V23`）；`ShizukuInstaller` 仅流式 `pm install -S <size> -r -d`（120 秒超时；超时/取消销毁进程并关闭管道）；Shizuku 与第三方/系统方式卸载走系统 `ACTION_DELETE`，仅 Root 可用时走 `su` |
+| 第三方安装器 | `ThirdPartyChooserActivity`（action `dev.bikram.obtainx.THIRD_PARTY_INSTALL`，extra `apk_path`）；`ACTION_INSTALL_PACKAGE` / `ACTION_VIEW`（APK MIME）+ `FLAG_GRANT_READ_URI_PERMISSION`；`FileProvider` authority `${applicationId}.fileprovider`，路径 `third_party_install/`（`res/xml/file_paths.xml`） |
+| 安装权限 | `REQUEST_INSTALL_PACKAGES`；`ACTION_MANAGE_UNKNOWN_APP_SOURCES` 设置页；返回前台由 `InstallPermission` 续接 |
+| 交接语义 | 第三方安装器接收 APK 后本应用无法确认安装结果，`HandedOff` 不写 `installedVersion`；回到前台由 `onAppResume` 刷新系统真实已装版本；APK 副本保留 24 小时后清理 |
 
 ### 6.5 本地持久化格式
 
 `SharedPreferences` 文件 `obtainx_store`：
 
-- `settings_json`：`{ "themeMode": 0, "paletteStyle": 0, "keyColorIndex": 0, "checkOnLaunch": true, "includePrereleasesDefault": false }`。
-- `apps_json`：`TrackedApp[]`，每个元素键为：`id, url, sourceType(枚举名), name, author, packageName, latestVersion, latestVersionCode, latestApkUrl, latestNotes, latestReleaseDate, latestApkSize, iconUrl, installedVersion, includePrereleases, versionRegex, apkFilterRegex, skipVersion, pinned, category, addedAt, lastCheckedAt, lastError`（值可为 `null`）。反序列化对缺失/非法字段使用默认值容错。
+- `settings_json`：`{ "themeMode": 0, "checkOnLaunch": true, "includePrereleasesDefault": false, "rootInstall": false, "installMethod": "system", "thirdPartyInstallerPackage": null, "blurEnabled": true, "language": "system", "backgroundChecks": false, "sortMode": "name_asc" }`（v3 起不再写入 `paletteStyle`、`keyColorIndex`）。
+- `apps_json`：`TrackedApp[]`，每个元素键为：`id, url, sourceType(枚举名), name, author, packageName, latestVersion, latestVersionCode, latestApkUrl, latestNotes, latestReleaseDate, latestApkSize, iconUrl, installedVersion, includePrereleases, versionRegex, apkFilterRegex, skipVersion, pinned, addedAt, lastCheckedAt, lastError`（值可为 `null`；v3 起不再写入 `category`）。反序列化对缺失/非法字段使用默认值容错。
 
 > 没有 Room/SQLite/文件数据库；每次变更全量重写 `apps_json`。数据体量在数百应用以内影响不大，更大规模需评估。
 
@@ -660,7 +727,7 @@ ObtainXViewModel.onInstallEvent
       "pinned": false, "categories": ["…"], "changeLog": "… | null", "iconUrl": "…"(可选)
     }
   ],
-  "settings": { "themeMode": 0, "paletteStyle": 0, "keyColorIndex": 0, "checkOnLaunch": true, "includePrereleasesDefault": false },
+  "settings": { "themeMode": 0, "checkOnLaunch": true, "includePrereleasesDefault": false },
   "obtainxMiuix": { "version": 1, "apps": [ /* 完整 TrackedApp 对象，键同 §6.5 */ ] }
 }
 ```
@@ -672,7 +739,7 @@ ObtainXViewModel.onInstallEvent
 
 1. `text.trim()` 以 `[` 开头 → 视为 Obtainium 风格的**应用数组**，逐项走 `parseObtainiumApps`。
 2. 否则解析为 JSON 对象：
-   - 若存在 `obtainxMiuix.apps` 数组：优先按 `AppStore.appFromJson` 完整恢复每条（重新生成 `id`），并尝试用顶层 `settings` 覆盖本应用设置（仅当解析出的 `themeMode in 0..5`）；**不会**回退去解析顶层 `apps`。
+   - 若存在 `obtainxMiuix.apps` 数组：优先按 `AppStore.appFromJson` 完整恢复每条（重新生成 `id`），并尝试用顶层 `settings` 覆盖本应用设置（仅当解析出的 `themeMode in 0..5`，经 `normalizeThemeMode` 归一化）；**不会**回退去解析顶层 `apps`。
    - 否则读取顶层 `apps` 数组走 `parseObtainiumApps`；若 `settings` 对象含 `themeMode` 键则覆盖设置。
 3. 去重键：`url.trimEnd('/').lowercase()`，同时与现有库及应用文件内部条目去重；仅追加新条目，**不覆盖**已有同 URL 应用，也不删除现有应用。
 4. 导入的 `obtainxMiuix` 条目会重新分配 `id`；`packageName`、`latestVersion`、`latestApkUrl` 等原样保留，`lastCheckedAt`/`lastError` 一并恢复（无网络请求）。
@@ -685,11 +752,11 @@ ObtainXViewModel.onInstallEvent
 | `name` / `author` | `name`（空则回退 `url`）/ `author` | |
 | `additionalSettings`（字符串或对象） | `includePrereleases`、`versionExtractionRegEx → versionRegex`、`apkFilterRegEx → apkFilterRegex`、`appId → packageName` | 解析失败时按空对象处理 |
 | `apkUrls`（JSON 字符串或数组） | 取第 1 项的 `latestApkUrl` | 兼容 `[["url","name"]]`、`[{"url":…}]`、`["url"]` 三种形态，逐项 `runCatching` |
-| `categories` | 仅第 1 个非空分类 → `category` | 不保留多分类 |
+| `categories` | 忽略 | v3 已删除分类与文件夹分组，不再映射到任何字段 |
 | `latestVersion` / `changeLog` / `iconUrl` / `installedVersion` | 同名对应字段（`latestNotes` ← `changeLog`） | 空串转 `null` |
 | `pinned` | `pinned` | |
 
-**未映射的 Obtainium/ObtainX 字段**（导入时忽略）：`otherAssetUrls`、`preferredApkIndex`、`listingId`、`overrideSource`、`allowIdChange`、`folders`/文件夹相关、`releaseDate`、`updateHealth*`、各类验证/扫描状态、`settings` 中除本应用 5 个键以外的键（例如上游的 `theme`、`autoCheckUpdates` 等）`[待确认]`：上游导出完整键集合以其源码为准，本仓库只处理上述已知字段。
+**未映射的 Obtainium/ObtainX 字段**（导入时忽略）：`category`、`categories`、`folders`/文件夹相关、`otherAssetUrls`、`preferredApkIndex`、`listingId`、`overrideSource`、`allowIdChange`、`releaseDate`、`updateHealth*`、各类验证/扫描状态、`settings` 中除本应用字段以外的键（例如上游的 `theme`、`autoCheckUpdates` 等，以及旧版的 `paletteStyle`、`keyColorIndex`、`rootInstall`、`installMethod`、`thirdPartyInstallerPackage`、`backgroundChecks` 等设备级偏好）`[待确认]`：上游导出完整键集合以其源码为准，本仓库只处理上述已知字段。
 
 ---
 
@@ -705,7 +772,7 @@ ObtainXViewModel.onInstallEvent
 | compileSdk / buildTools | 37.2 / 37.0.0 | `app/build.gradle.kts` |
 | targetSdk / minSdk | 37 / 26 | 同上 |
 | Java 源/目标兼容 | 17 | `compileOptions` |
-| versionCode / versionName | 23701 / `2.37.0-miuix` | `defaultConfig` |
+| versionCode / versionName | 30000 / `v3` | `defaultConfig` |
 | ABI 过滤 | `arm64-v8a`（`ndk.abiFilters`；工程无 C/C++/NDK 源码，aapt2 产物 `native-code` 仍报告 `arm64-v8a`） | 同上 |
 | 构建用 JDK | JDK 21（AGP 9.5 工具链要求；本机 `tools/jdk-21.0.13.1+2`） | 本机环境 `[已验证]` |
 
@@ -731,6 +798,8 @@ ObtainXViewModel.onInstallEvent
 | `top.yukonga.miuix.kmp:miuix-squircle` | 0.9.5-rc06 | **当前源码未直接使用**（`miuix-ui` 自身也传递依赖它），可清理显式声明 |
 | `com.squareup.okhttp3:okhttp` | 4.12.0 | 全部 HTTP（来源解析、下载、图标） |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.10.2 | `Dispatchers.IO`、`StateFlow/SharedFlow` 等 |
+| `dev.rikka.shizuku:api` | 13.1.5 | Shizuku API（`Shizuku.pingBinder`、`newProcess`、权限回调） |
+| `dev.rikka.shizuku:provider` | 13.1.5 | `ShizukuProvider`（Manifest 合并） |
 | `junit:junit`（testImplementation） | 4.13.2 | JVM 单元测试 |
 
 新增：`androidx.work:work-runtime:2.10.5`（后台任务）；`org.json:json:20250517`（仅 JVM 测试，运行时仍用 Android 内置实现）。
@@ -814,7 +883,7 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 
 1. `Settings` 加字段并给默认值；`AppStore.settingsToJson/settingsFromJson` 同步。
 2. `SettingsScreen` 增加对应 `SwitchPreference`/`OverlayDropdownPreference`，`vm.updateSettings { it.copy(...) }`。
-3. 若希望被 Obtainium 兼容段导入导出，需要评估上游 settings 键名；当前仅在 `obtainxMiuix` 导出与自有字段导入中保留，且导入要求 `themeMode in 0..5`（扩展主题模式数量需同步修改该校验）。
+3. 若希望被 Obtainium 兼容段导入导出，需要评估上游 settings 键名；当前仅在 `obtainxMiuix` 导出与自有字段导入中保留，且导入要求 `themeMode in 0..5` 后归一化为 0..2（扩展主题模式数量需同步修改 `normalizeThemeMode` 与 `BackupCodec` 校验）。
 
 ### 8.4 新增页面 / Tab / 详情子页
 
@@ -832,9 +901,8 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 
 ### 8.7 主题扩展
 
-- 主题模式数量/顺序由 `ColorSchemeMode.entries` 决定，`ThemeModeLabels` 必须与之等长同序；`Settings.themeMode` 校验范围写死为 `0..5`（`importBackup` 中），扩展时需同步。
-- 调色板由 `ThemePaletteStyle.entries` 与 `PaletteLabels` 对齐；强调色在 `AccentChoices` 增加即可（`keyColorIndex` 无上限校验，越界时 `getOrNull` 得到 `null` 即回退系统壁纸色）。
-- 新配色仅在 Monet 模式生效（非 Monet 模式使用 miuix 默认 `lightColorScheme()/darkColorScheme()`）；若要非 Monet 也支持自定义强调色，需改造 `ObtainXTheme` 向 `ThemeController` 传入自定义 `lightColors/darkColors`。
+- 主题模式仅保留跟随系统/浅色/深色三项，`themeModeLabels()` 与 `ObtainXTheme` 的 `when` 分支必须一致；旧数据中的 `themeMode` 3/4/5 由 `AppStore.normalizeThemeMode` 分别归一化为 0/1/2，其它未知值回退为 0。
+- v3 已去除 Monet 动态取色（调色板风格与强调色种子）；如需再次支持自定义配色，需重新引入 miuix 的 `keyColor`/`paletteStyle` 参数并在 `Settings`、设置页与备份编解码中同步。
 
 ---
 
@@ -862,7 +930,7 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 ### 9.4 UI 约定（miuix）
 
 - 所有界面组件必须使用 miuix（`top.yukonga.miuix.kmp.basic.*`、`preference.*`、`overlay.*`）及其主题颜色/字体（`MiuixTheme.colorScheme.*`、`MiuixTheme.textStyles.*`）；**不要混用 Material3 组件**（未引入 material3 依赖）；Compose 基础 `foundation`/`layout` 可用于布局与 `clickable`。
-- 颜色只用语义色（`primary`、`onPrimary`、`secondaryContainer`、`errorContainer` 等），不写死色值（`AccentChoices` 中强调色种子除外）。
+- 颜色只用语义色（`primary`、`onPrimary`、`secondaryContainer`、`errorContainer` 等），不写死色值。
 - 卡片列表页统一 `LazyColumn` + `Card` + `padding(horizontal = 12.dp)`；页面顶部留白由外层 `Scaffold innerPadding` 负责，子页面不要再叠加系统栏 inset。
 - 弹窗使用 `OverlayDialog`（依赖根 `Scaffold` 的 `MiuixPopupHost`）；下拉弹层用 `OverlayDropdownPreference`；Snackbar 统一由根级 `SnackbarHost` 展示（子页面通过 `vm.messages` 或回调触发）。
 - 图标从 `MiuixIcons.Symbol` 选择并确认存在于当前依赖版本；`IconButton` 需给 `contentDescription`。
@@ -897,17 +965,28 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 
 ### 10.1 现有自动化测试（`[已确认]`）
 
-唯一测试文件 `app/src/test/java/dev/bikram/obtainx/VersionCompareTest.kt`（JUnit 4，3 个用例，2026-12-23 运行通过）：
+`app/src/test/java/dev/bikram/obtainx/` 下 11 个 JUnit 4 测试类，共 **79 个用例**（v3 实测 79/79 通过，明细见 [RELEASE.md](RELEASE.md)「v3 验证记录」）：
 
-| 用例 | 覆盖点 |
-| --- | --- |
-| `numericOrdering` | `1.10.0 > 1.9.0`、`2.0 == 2.0.0`、`v` 前缀等价、`1.0.1 > 1.0`、`2024.01 == 2024.1` |
-| `prereleasesSortBeforeRelease` | `1.0.0-beta.1 < 1.0.0`、`rc1 > beta2`、`alpha < beta`、`1.2.0 > 1.2.0-rc1`、`isNewer` |
-| `suffixesAndNulls` | `+build` 元数据、`-foss` 后缀、`null` 比较 |
+| 测试类 | 用例数 | 覆盖点 |
+| --- | --- | --- |
+| `VersionCompareTest` | 3 | `numericOrdering`、`prereleasesSortBeforeRelease`、`suffixesAndNulls`（`1.10.0 > 1.9.0`、`v` 前缀、`+build`、`null` 比较等） |
+| `SourceResolverTest` | 13 | 来源识别、版本提取、APK 过滤、GitHub/GitLab/Codeberg/F-Droid/直链/HTML 解析（离线 JSON/HTML 样例） |
+| `UpdateChecksTest` | 4 | 后台检查筛选、通知判定等更新检查规则 |
+| `BackgroundNotificationTest` | 4 | 后台通知渠道与文案 |
+| `BackupCodecTest` | 7 | 本应用格式往返、兼容段、旧分类键忽略且不启用设备特性、仅追加去重、Obtainium 对象/数组容错、JSON null、非法文档拒绝 |
+| `InstallMethodsTest` | 17 | `InstallMethod` 归一化与旧 `rootInstall` 迁移；`InstallCoordinator` 按方式分派（系统/Shizuku/Root/第三方）、包名不匹配、目标变更、权限拒绝/超时、Shizuku/Root 不可用回退、第三方交接 `HandedOff` 不写安装版本；Shizuku 安装命令与超时策略/超时文案（120 秒/60 秒）；第三方候选过滤、APK 保留与 24 小时边界清理（到期保留、过期删除）；Shizuku 可用性要求服务运行且已授权 |
+| `InstallQueueTest` | 8 | 按 appId 串行化、去重入队、同批授权拒绝与超时、`busyInstalling` 维护 |
+| `RootInstallerTest` | 5 | Root 命令构造、`parseResult` 成功/失败/超时解析 |
+| `AppSortingTest` | 10 | 五种排序（名称升序/降序、最近添加、最近检查、有更新优先）、置顶始终最前、旧 `pinned_first` 与未知值回退 `name_asc`、默认值 |
+| `ThemeSettingsTest` | 6 | 主题模式 0..2、旧 Monet 值 3/4/5 归一化、未知值回退 0、`paletteStyle`/`keyColorIndex` 不再读写 |
+| `AppStringsTest` | 2 | 中英文 `strings.xml` 键集合一致、无遗漏/重复键 |
 
+仍未引入仪器测试及 CI。
 本版的离线解析与备份测试请见 [验证记录](RELEASE.md)。仍未引入仪器测试及 CI。
 
-### 10.2 已执行的验证记录（2026-12-23，Android 16 / API 36 `google_apis` arm64 模拟器，`[已验证]`）
+### 10.2 已执行的验证记录（2026-12-23，Android 16 / API 36 `google_apis` arm64 模拟器，`[已验证]`，**23700 基线历史记录**）
+
+> 下表是 23700 基线（Monet 调色、分类 Chip、旧安装流程存在时）的模拟器冒烟记录，仅作沿革；其中「Monet · light」「分类 Chip」等条目在 v3 已不存在，不代表 v3 已验证。v3 的验证仅限 JVM 单测（79/79）与 Debug 构建，真机/模拟器端到端见 §10.3 与 RELEASE.md。
 
 以下为开发过程中的手工 + adb 脚本验证（**不是仓库内的自动化测试**，脚本未入库）：
 
@@ -929,10 +1008,12 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 - 真机（尤其国产 ROM / Android 8–15）上的行为、`PackageInstaller` 广播兼容性、通知/后台（本无后台能力）。
 - GitLab、Codeberg、直链 APK、HTML 四类来源的完整添加→刷新→下载链路（仅用 `curl` 核对过 GitLab/Codeberg API 字段形态，对直链/HTML 只做了代码走查）。
 - `updateAll` 对 2 个及以上同时可更新应用的连续安装（依赖系统安装确认队列）。
-- 未授权"安装未知应用"时从设置页返回后的 `pendingInstall` 自动续装（逻辑存在，但模拟器验证时用 appops 预先授权，绕过了该分支）。
+- v3 安装方式：Shizuku 未安装/未运行/未授权/已授权四种状态与授权回调、静默安装（仅安装，不提供静默卸载；超时/取消清理进程）、Shizuku 与其余非 Root 方式的卸载走系统确认；第三方安装器候选枚举、首选/每次询问、`ACTION_INSTALL_PACKAGE` 与 `ACTION_VIEW` 两种交接、返回前台刷新；Root 可用时安装/卸载与不可用时回退系统路径（`pendingInstall` 旧暂存已移除，续接由 `InstallPermission` 承担，同样未经真机验证）。
+- v3 主页：排序对话框五种模式切换与持久化、置顶始终最前、旧 `pinned_first` 迁移、无分类 UI；主题切换（跟随系统/浅色/深色）与旧值迁移。
+- v3 升级覆盖：从 23700 基线数据目录升级后旧偏好与旧备份回导（含 `category`/`categories`/`paletteStyle`/`keyColorIndex`/`rootInstall`）。
 - 撤销/删除后的列表回退（删除当前详情应用自动返回列表由代码保证，未单独截图验证）。
 - `./gradlew` 完整构建（仅用本地 Gradle 二进制验证）。
-- 导入本应用自己的 `obtainxMiuix` 完整格式的恢复路径（只验证了 Obtainium 兼容格式的导入；导出文件结构核对过，但未回导）。
+- 导入本应用自己的 `obtainxMiuix` 完整格式的恢复路径（只验证了 Obtainium 兼容格式的导入；导出文件结构核对过，但未回导；v3 的 `BackupCodecTest` 仅在 JVM 层覆盖往返与旧键忽略）。
 
 ### 10.4 发布步骤（Checklist）
 
@@ -941,7 +1022,7 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 3. 运行 `$GRADLE :app:testDebugUnitTest` 与 `$GRADLE :app:assembleRelease`。
 4. 按 §7.7 用 `apksigner`、`aapt2` 校验签名与 `native-code`，记录 SHA-256。
 5. 将 `app/build/outputs/apk/release/app-release.apk` 复制为交付名（如 `ObtainX-Miuix-arm64-v8a.apk`）。
-6. 至少在一台 arm64 真机上完成冒烟：安装、添加 GitHub 应用、下载并安装一个 APK、切换主题、导出/导入备份。
+6. 至少在一台 arm64 真机上完成冒烟：安装、添加 GitHub 应用、下载并安装一个 APK（默认系统安装器；条件允许时覆盖 Shizuku、第三方安装器、Root 三条路径）、切换主题（三种）、切换排序（五种）并确认无分类 UI、导出/导入备份（含旧备份）。
 7. 打 Git tag 并保留构建环境版本信息（Gradle/AGP/Kotlin/miuix 版本矩阵）。
 
 ### 10.5 升级与签名注意事项
@@ -967,15 +1048,15 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 
 1. **仅 6 类来源**；无商店索引搜索、无多来源并列跟踪（同一应用多 listing）、无"换源"。
 2. **后台检查**：用户开启并允许通知后由 WorkManager 联网调度，约 12 小时一次。仅通知已安装且可见的包。
-3. **安装**：系统安装器逐个等待确认与终态；Root 须用户启用。进程退出不会自动恢复队列。
-4. **分类**：可多选、筛选和管理的扁平分类；不支持空文件夹、嵌套或动态规则。
+3. **安装**：四种方式（系统安装器 / Shizuku / 第三方安装器 / Root）。系统安装器逐个等待确认与终态；Shizuku 需服务运行且已授权（Sui 等仅提供 binder 的环境同样适用），以 `pm install -S <size> -r -d` 流式安装；第三方安装器仅能交接 APK（`HandedOff` 不等于安装成功），由系统/安装器自行确认，回到前台才刷新真实版本；Root 仅在 `su` 可用时启用，不可用回退系统安装器。进程退出不会自动恢复队列。
+4. **分类/文件夹分组**：v3 已整体删除（`CategoryManager.kt`、`categories.xml` 与相关 UI/字段/测试均移除），旧数据与旧备份中的分类字段被忽略。
 5. **删除**：支持 Snackbar 撤销。`skipVersion` 仍仅跳过一个完整版本标签。
 6. **Release Notes 纯文本**，不渲染 Markdown，超 14 行截断且无"展开"入口。
 7. **F-Droid 图标/名称/说明依赖页面 HTML 正则**，页面改版即回退为包名/默认图标；F-Droid 无发布说明时 `notes` 为空，不区分版本更新日志。
 8. **直链 APK / HTML 无可用版本号时**：直链退化为 `build-<hash>`（依赖 ETag/Last-Modified，服务器不支持则每次都是新"版本"或永不变）；HTML 退化为常量 `"latest"`，**不会检测到更新**（除非配置 `versionRegex`）。直链无法从文件名/文件名无版本时同理。
 9. **GitHub**：支持 API 令牌；仍只读首 50 个 release，不含 tags-only 发布，令牌不用于私有资产下载。
 10. **GitLab 仅支持 gitlab.com**（自建实例回退为 HTML）；GitLab/Codeberg 只识别 release 资产链接，不解析 CI 产物。
-11. **备份导入**：支持多分类、旧版单分类与 Obtainium 兼容字段，不导入设备专属权限开关和令牌。
+11. **备份导入**：支持本应用完整格式与 Obtainium 兼容格式；旧备份中的 `category`/`categories` 被忽略；不导入设备级安装偏好（`installMethod`、`thirdPartyInstallerPackage`、`rootInstall`）、`backgroundChecks` 与令牌；主题旧值 3/4/5 归一化。
 12. **无应用自身更新检测**（不跟踪 ObtainX-Miuix 自己的 release）。
 
 ### 11.2 健壮性与安全
@@ -987,14 +1068,14 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 5. HTML/页面解析全部正则，无 HTML 解析库；不可信页面可能构造异常长内容（仅对 HTML 版本正则截取前 200,000 字符）。
 6. 签名仅从受控环境注入；仍需所有者轮换历史口令，核查历史分发情况。
 7. 已适配夜间启动背景与 API 31+ 启动画面。
-8. 主题：非 Monet 模式下"调色板风格"和"强调色"两个下拉不生效（仅 Monet 模式使用），当前设置页 summary 已文字说明，但交互上仍可选，容易误解。
+8. 主题：v3 已移除 Monet 动态取色及"调色板风格""强调色"两个下拉，仅保留跟随系统/浅色/深色三种模式。
 
 ### 11.3 工程质量与测试
 
-1. 已补齐来源、备份、分类、更新判定、通知、安装队列与缓存的 JVM 测试。
+1. 已补齐来源、备份、排序、主题归一化、更新判定、通知、安装队列、安装方式分派、Shizuku 安装命令/超时策略、第三方候选过滤/APK 保留/24 小时清理与 Root 命令解析的 JVM 测试（11 个测试类、79 个用例）；无 Shizuku/第三方安装器的真机或仪器测试。
 2. 无 Compose UI 测试、无仪器测试、无 CI 流水线；回归依赖手工脚本/模拟器。
 3. 无日志与诊断信息；错误只体现在界面。
-4. 代码体量：`ObtainXViewModel.kt`（619 行）、`AppDetailScreen.kt`（503 行）、`Sources.kt`（445 行）偏大，后续可拆分（如 `BackupCodec`、`SourceFetchers` 按来源分文件、详情页拆子组件）；`AppStore` 内有一个未使用的私有扩展；`AddAppScreen` 直接调用数据层。
+4. 代码体量（v3）：`ObtainXViewModel.kt`（664 行）、`AppDetailScreen.kt`（672 行）、`AppListScreen.kt`（624 行）、`SettingsScreen.kt`（506 行）、`Sources.kt`（462 行）偏大，后续可拆分（如 `BackupCodec`、`SourceFetchers` 按来源分文件、详情页拆子组件）；`AppStore` 内有一个未使用的私有扩展；`AddAppScreen` 直接调用数据层。
 5. 依赖声明有两项未直接使用（`miuix-nav`、`miuix-squircle`）；`lifecycle-runtime-compose` 当前未用到 `collectAsStateWithLifecycle`。
 6. 支持中文和英文，尚无 RTL 专项回归。
 7. `miuix` 依赖为 RC 版本（`0.9.5-rc06`），上游 API 可能变化；并且已发布图标集合与仓库 HEAD 不一致（见 §7.6 第 6 条），升级前需重新核对图标与组件签名。
@@ -1007,7 +1088,7 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 | 优先级 | 事项 |
 | --- | --- |
 | P0（发布前强烈建议） | 真机全链路冒烟（尤其未授权→授权→续装分支）；把 `keystore.properties`/`local.properties` 移出版本控制并更换正式密钥口令；补 `SourceResolver` 与备份编解码的离线单测 |
-| P1（下一迭代） | WorkManager 后台检查 + 通知；撤销删除 Snackbar；GitHub Token 设置；清理旧 APK 缓存；深色启动背景；`updateAll` 并发/队列优化与失败汇总；多分类/文件夹管理 |
+| P1（下一迭代） | 真机端到端验证四种安装方式（尤其 Shizuku 授权/静默安装、第三方交接后返回刷新、Root 回退）；清理旧 APK 缓存与 `third_party_install/` 过期副本；`updateAll` 并发/队列优化与失败汇总；主题模式扩展；R8 与体积优化 |
 | P2（体验与扩展） | 增加常用来源（IzzyOnDroid/APKMirror/APKPure 等）；应用图标备份与自定义图标；版本历史列表；Markdown 渲染 Release Notes；国际化；R8 与 APK 体积优化；引入 `miuix-nav` 或 Navigation 重构导航状态机；ViewModel 分层拆分 |
 
 ---
@@ -1019,8 +1100,10 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 | 新增/调整来源解析 | `data/Sources.kt`（`SourceResolver`、`detectSource`、`fetch`、`chooseApk`），`data/Models.kt`（`SourceType`） |
 | 新增/调整应用字段或选项 | `data/Models.kt` → `data/AppStore.kt`（序列化）→ `ObtainXViewModel.kt`（`applyRelease`/`updateOptions`）→ `ui/AppDetailScreen.kt` / `ui/AddAppScreen.kt` → 备份 `buildBackupJson`/`parseObtainiumApps` |
 | 更新判定逻辑 | `ObtainXViewModel.appStates`（`combine` 内）、`data/VersionCompare.kt`、`ui/AppListScreen.kt` 卡片状态、`ui/AppDetailScreen.kt` 动作区 |
-| 下载/安装/权限 | `data/Installer.kt`、`ObtainXViewModel.performDownloadAndInstall` / `onAppResume` / `onInstallEvent`、`AndroidManifest.xml`（Receiver 与权限）、`MainActivity.kt`（`UiEvent.RequestInstallPermission` 处理） |
-| 主题/配色 | `ui/Theme.kt`、`ui/SettingsScreen.kt`、`data/Models.kt`（`Settings` 三个索引字段） |
+| 下载/安装/权限 | `data/InstallCoordinator.kt`、`data/ShizukuInstaller.kt`、`data/ThirdPartyInstaller.kt`、`data/Installer.kt`、`data/RootInstaller.kt`、`ObtainXViewModel.performDownloadAndInstall` / `onAppResume` / `onInstallEvent`、`AndroidManifest.xml`（Receiver、Provider、权限）、`MainActivity.kt`（`UiEvent.RequestInstallPermission` 处理）、`res/xml/file_paths.xml` |
+| 安装方式设置 | `data/Models.kt`（`InstallMethod`）、`ui/SettingsScreen.kt`、`ObtainXViewModel.updateSettings`、`res/values*/installer_extra.xml` |
+| 主页排序 | `data/AppSorting.kt`（`AppSort`、`sortApps`）、`ObtainXViewModel.appStates`、`ui/AppListScreen.kt`（排序入口与对话框）、`ui/Components.kt`（`appSortLabel`） |
+| 主题/配色 | `ui/Theme.kt`、`ui/SettingsScreen.kt`、`data/Models.kt`（`Settings.themeMode`、`AppStore.normalizeThemeMode`）；Monet 已移除 |
 | 备份格式 | `ObtainXViewModel.buildBackupJson` / `importBackup` / `parseObtainiumApps` / `exportBackup` / `importBackupFrom`、`ui/BackupScreen.kt` |
 | 页面结构与导航 | `MainActivity.kt`（`ObtainXApp`）、各 `ui/*Screen.kt` 的 `*Content` 入口参数 |
 | 构建/签名/版本号 | `app/build.gradle.kts`、根 `build.gradle.kts`、`gradle/wrapper/gradle-wrapper.properties`、`docs/RELEASE.md` |

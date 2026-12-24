@@ -23,14 +23,14 @@ class BackupCodecTest {
         latestVersionCode = 41L, latestApkUrl = "https://example.org/demo.apk", latestNotes = "a\nb",
         latestReleaseDate = "2026-01-01", latestApkSize = 4_500_000_000L, iconUrl = "https://example.org/icon.png",
         installedVersion = "1.1", includePrereleases = true, versionRegex = "v(.*)", apkFilterRegex = "arm64",
-        skipVersion = "1.2", pinned = true, categories = listOf("Daily", "工具,开发"), addedAt = 100L,
+        skipVersion = "1.2", pinned = true, addedAt = 100L,
         lastCheckedAt = 200L, lastError = "offline",
     )
 
     @Test
     fun nativeRoundTripPreservesAllFieldsExceptIdentityAndDevicePreferences() {
         val settings = Settings(
-            themeMode = 4, paletteStyle = 3, keyColorIndex = 2, language = "zh-CN", checkOnLaunch = false,
+            themeMode = 2, language = "zh-CN", checkOnLaunch = false,
             includePrereleasesDefault = true, rootInstall = true, backgroundChecks = true, blurEnabled = false,
         )
         val encoded = BackupCodec.encode(listOf(app), settings)
@@ -38,7 +38,8 @@ class BackupCodecTest {
         assertFalse(root.getJSONObject("settings").has("rootInstall"))
         assertFalse(root.getJSONObject("settings").has("backgroundChecks"))
         val full = root.getJSONObject("obtainxMiuix").getJSONArray("apps").getJSONObject(0)
-        assertEquals("Daily", full.getString("category"))
+        assertFalse(full.has("category"))
+        assertFalse(full.has("categories"))
         assertEquals(app, AppStore.appFromJson(full))
         val decoded = BackupCodec.decode(encoded, emptyList())
         assertEquals(settings.copy(rootInstall = false, backgroundChecks = false), decoded.settings)
@@ -55,7 +56,8 @@ class BackupCodecTest {
         val decoded = BackupCodec.decode(compatible.toString(), emptyList())
         assertNull(decoded.settings)
         val restored = decoded.apps.single()
-        assertEquals(app.categories, restored.categories)
+        assertFalse(compatible.getJSONObject(0).has("categories"))
+        assertFalse(compatible.getJSONObject(0).has("category"))
         assertEquals(app.sourceType, restored.sourceType)
         assertEquals(app.latestApkUrl, restored.latestApkUrl)
         assertEquals(app.latestNotes, restored.latestNotes)
@@ -66,7 +68,7 @@ class BackupCodecTest {
     }
 
     @Test
-    fun nativeLegacyCategoryWinsOverFallbackRecordsAndNeverEnablesDeviceFeatures() {
+    fun nativeLegacyCategoryKeysAreIgnoredAndNeverEnableDeviceFeatures() {
         val backup = """{
             "apps":[{"url":"https://ignored.example"}],
             "obtainxMiuix":{"version":1,"apps":[
@@ -78,10 +80,14 @@ class BackupCodecTest {
         val decoded = BackupCodec.decode(backup, emptyList())
         val restored = decoded.apps.single()
         assertEquals("https://old.example", restored.url)
-        assertEquals(listOf("Old"), restored.categories)
         assertNull(restored.latestVersion)
         assertEquals("", restored.author)
         assertEquals(Settings(themeMode = 2), decoded.settings)
+        val reencoded = JSONObject(BackupCodec.encode(listOf(restored), Settings()))
+        val full = reencoded.getJSONObject("obtainxMiuix").getJSONArray("apps").getJSONObject(0)
+        assertFalse(full.has("categories"))
+        assertFalse(full.has("category"))
+        assertFalse(reencoded.getJSONArray("apps").getJSONObject(0).has("categories"))
     }
 
     @Test
@@ -108,7 +114,6 @@ class BackupCodecTest {
             {"url":"https://c.example", "additionalSettings":"{", "apkUrls":"["}
         ]"""
         val (first, second, third) = BackupCodec.decode(backup, emptyList()).apps
-        assertEquals(listOf("One", "Two"), first.categories)
         assertEquals("a.example", first.packageName)
         assertTrue(first.includePrereleases)
         assertEquals("https://a.example/a.apk", first.latestApkUrl)

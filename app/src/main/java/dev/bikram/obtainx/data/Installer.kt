@@ -23,7 +23,20 @@ const val EXTRA_VERSION = "dev.bikram.obtainx.extra.VERSION"
 private const val EXTRA_SESSION = "dev.bikram.obtainx.extra.SESSION"
 
 sealed interface InstallEvent {
-    data class Success(val appId: String, val version: String, val viaRoot: Boolean = false) : InstallEvent
+    data class Success(
+        val appId: String,
+        val version: String,
+        val viaRoot: Boolean = false,
+        val viaShizuku: Boolean = false,
+    ) : InstallEvent
+
+    /**
+     * The APK was handed to a third-party installer app. Third-party installers are asynchronous
+     * and do not report into [InstallResultReceiver], so this is not proof of installation; the
+     * installed version is re-checked when the app returns to the foreground.
+     */
+    data class HandedOff(val appId: String, val version: String) : InstallEvent
+
     data class Failed(val appId: String, val message: String) : InstallEvent
 }
 

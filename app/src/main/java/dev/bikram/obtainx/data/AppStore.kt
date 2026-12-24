@@ -39,33 +39,13 @@ class AppStore private constructor(context: Context) {
             if (idx < 0) return
             val next = current.toMutableList()
             val changed = transform(next[idx])
-            next[idx] = changed.copy(categories = Categories.normalize(changed.categories))
+            next[idx] = changed
             saveApps(next)
         }
     }
 
     fun remove(id: String) = synchronized(lock) {
         saveApps(_apps.value.filterNot { it.id == id })
-    }
-
-    fun renameCategory(oldName: String, newName: String) = updateCategories { app ->
-        Categories.rename(app.categories, oldName.trim(), newName)
-    }
-
-    fun deleteCategory(name: String) = setCategoryMembers(name, emptySet())
-
-    fun setCategoryMembers(name: String, appIds: Set<String>) {
-        val label = name.trim().ifEmpty { return }
-        updateCategories { app -> Categories.setMember(app.categories, label, app.id in appIds) }
-    }
-
-    private fun updateCategories(transform: (TrackedApp) -> List<String>) = synchronized(lock) {
-        val current = _apps.value
-        val next = current.map { app ->
-            val names = transform(app)
-            if (names == app.categories) app else app.copy(categories = names)
-        }
-        if (next != current) saveApps(next)
     }
 
     // ------------------------------------------------------------ settings
@@ -120,7 +100,7 @@ class AppStore private constructor(context: Context) {
                 val urlKey = key(app.url)
                 if (urlKey.isBlank() || !seen.add(urlKey)) return@mapNotNull null
                 val id = if (app.id.isBlank() || !ids.add(app.id)) newId().also { ids.add(it) } else app.id
-                app.copy(id = id, url = app.url.trim(), categories = Categories.normalize(app.categories))
+                app.copy(id = id, url = app.url.trim())
             }
         }
 
@@ -146,9 +126,6 @@ class AppStore private constructor(context: Context) {
             put("apkFilterRegex", a.apkFilterRegex ?: JSONObject.NULL)
             put("skipVersion", a.skipVersion ?: JSONObject.NULL)
             put("pinned", a.pinned)
-            val labels = Categories.normalize(a.categories)
-            put("categories", JSONArray(labels))
-            put("category", labels.firstOrNull() ?: JSONObject.NULL) // Older ObtainX readers
             put("addedAt", a.addedAt)
             put("lastCheckedAt", a.lastCheckedAt ?: JSONObject.NULL)
             put("lastError", a.lastError ?: JSONObject.NULL)
@@ -159,14 +136,6 @@ class AppStore private constructor(context: Context) {
 
         private fun JSONObject.longOrNull(key: String): Long? =
             opt(key)?.toString()?.toLongOrNull()
-
-        internal fun categoriesFromJson(o: JSONObject): List<String> {
-            val array = o.optJSONArray("categories")
-            val names = if (array == null) listOfNotNull(o.strOrNull("category")) else {
-                (0 until array.length()).mapNotNull { array.opt(it) as? String }
-            }
-            return Categories.normalize(names)
-        }
 
         fun appFromJson(o: JSONObject): TrackedApp = TrackedApp(
             id = o.strOrNull("id") ?: newId(),
@@ -190,7 +159,6 @@ class AppStore private constructor(context: Context) {
             apkFilterRegex = o.strOrNull("apkFilterRegex"),
             skipVersion = o.strOrNull("skipVersion"),
             pinned = o.optBoolean("pinned", false),
-            categories = categoriesFromJson(o),
             addedAt = o.optLong("addedAt", System.currentTimeMillis()),
             lastCheckedAt = o.longOrNull("lastCheckedAt"),
             lastError = o.strOrNull("lastError"),
@@ -199,27 +167,54 @@ class AppStore private constructor(context: Context) {
         // ------------------------------------------------- settings mapping
 
         fun settingsToJson(s: Settings): JSONObject = JSONObject().apply {
-            put("themeMode", s.themeMode)
-            put("paletteStyle", s.paletteStyle)
-            put("keyColorIndex", s.keyColorIndex)
+            val method = InstallMethod.fromId(s.installMethod)
+            put("themeMode", normalizeThemeMode(s.themeMode))
             put("checkOnLaunch", s.checkOnLaunch)
             put("includePrereleasesDefault", s.includePrereleasesDefault)
-            put("rootInstall", s.rootInstall)
+            // Keep rootInstall in sync for builds that only understand the legacy root switch.
+            put("rootInstall", method == InstallMethod.ROOT)
+            put("installMethod", method.id)
+            put("thirdPartyInstallerPackage", s.thirdPartyInstallerPackage ?: JSONObject.NULL)
             put("backgroundChecks", s.backgroundChecks)
             put("blurEnabled", s.blurEnabled)
             put("language", AppStrings.normalizeLanguage(s.language))
+            put("sortMode", AppSort.fromId(s.sortMode).id)
         }
 
-        fun settingsFromJson(o: JSONObject): Settings = Settings(
-            themeMode = o.optInt("themeMode", 0),
-            paletteStyle = o.optInt("paletteStyle", 0),
-            keyColorIndex = o.optInt("keyColorIndex", 0),
-            checkOnLaunch = o.optBoolean("checkOnLaunch", true),
-            includePrereleasesDefault = o.optBoolean("includePrereleasesDefault", false),
-            rootInstall = o.optBoolean("rootInstall", false),
-            backgroundChecks = o.optBoolean("backgroundChecks", false),
-            blurEnabled = o.optBoolean("blurEnabled", true),
-            language = AppStrings.normalizeLanguage(o.optString("language", "system")),
-        )
+        /** Maps legacy Monet theme modes (3/4/5) to follow-system/light/dark and drops unknown values. */
+        fun normalizeThemeMode(raw: Int): Int = when (raw) {
+            1, 4 -> 1
+            2, 5 -> 2
+            else -> 0
+        }
+
+        fun settingsFromJson(o: JSONObject): Settings {
+            // Older versions only stored the boolean root switch. A present installMethod always
+            // wins; otherwise migrate rootInstall=true to the explicit root backend.
+            val method = if (o.has("installMethod")) {
+                InstallMethod.fromId(o.optString("installMethod"))
+            } else if (o.optBoolean("rootInstall", false)) {
+                InstallMethod.ROOT
+            } else {
+                InstallMethod.SYSTEM
+            }
+            val preferredInstaller = if (o.has("thirdPartyInstallerPackage") && !o.isNull("thirdPartyInstallerPackage")) {
+                o.optString("thirdPartyInstallerPackage").trim().ifEmpty { null }
+            } else {
+                null
+            }
+            return Settings(
+                themeMode = normalizeThemeMode(o.optInt("themeMode", 0)),
+                checkOnLaunch = o.optBoolean("checkOnLaunch", true),
+                includePrereleasesDefault = o.optBoolean("includePrereleasesDefault", false),
+                rootInstall = method == InstallMethod.ROOT,
+                installMethod = method.id,
+                thirdPartyInstallerPackage = preferredInstaller,
+                backgroundChecks = o.optBoolean("backgroundChecks", false),
+                blurEnabled = o.optBoolean("blurEnabled", true),
+                language = AppStrings.normalizeLanguage(o.optString("language", "system")),
+                sortMode = AppSort.fromId(o.optString("sortMode", AppSort.DEFAULT.id)).id,
+            )
+        }
     }
 }

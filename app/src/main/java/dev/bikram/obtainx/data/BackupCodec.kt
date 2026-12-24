@@ -18,6 +18,8 @@ object BackupCodec {
         }
         val portable = AppStore.settingsToJson(settings).apply {
             remove("rootInstall")
+            remove("installMethod")
+            remove("thirdPartyInstallerPackage")
             remove("backgroundChecks")
         }
         return JSONObject().apply {
@@ -48,7 +50,6 @@ object BackupCodec {
             put("apkUrls", apks.toString())
             put("additionalSettings", additional.toString())
             put("pinned", app.pinned)
-            put("categories", JSONArray(Categories.normalize(app.categories)))
             put("changeLog", app.latestNotes ?: JSONObject.NULL)
             app.iconUrl?.let { put("iconUrl", it) }
         }
@@ -74,7 +75,14 @@ object BackupCodec {
         }
         val settings = root?.optJSONObject("settings")
             ?.takeIf { it.optInt("themeMode", -1) in 0..5 }
-            ?.let { AppStore.settingsFromJson(it).copy(rootInstall = false, backgroundChecks = false) }
+            ?.let {
+                AppStore.settingsFromJson(it).copy(
+                    rootInstall = false,
+                    installMethod = InstallMethod.SYSTEM.id,
+                    thirdPartyInstallerPackage = null,
+                    backgroundChecks = false,
+                )
+            }
         return Decoded(AppStore.uniqueApps(candidates, existing), settings)
     }
 
@@ -110,7 +118,6 @@ object BackupCodec {
             versionRegex = additional.text("versionExtractionRegEx"),
             apkFilterRegex = additional.text("apkFilterRegEx"),
             pinned = record.optBoolean("pinned", false),
-            categories = AppStore.categoriesFromJson(record),
         )
     }
 }

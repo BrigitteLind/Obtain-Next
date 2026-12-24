@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.data.UpdateStatus
+import dev.bikram.obtainx.data.InstallMethod
 import dev.bikram.obtainx.ui.AddAppContent
 import dev.bikram.obtainx.ui.AppDetailContent
 import dev.bikram.obtainx.ui.AppListContent
@@ -275,7 +276,8 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                     downloading = downloading.contains(detailState.app.id),
                                     progress = progress[detailState.app.id],
                                     busy = busyInstalling.contains(detailState.app.id),
-                                    rootActive = settings.rootInstall && rootAvailable == true,
+                                    rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
+                                        rootAvailable == true,
                                     bottomPadding = pageBottomPadding,
                                     onBack = { detailId = null },
                                 )

@@ -32,7 +32,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.ObtainXViewModel
 import dev.bikram.obtainx.R
 import dev.bikram.obtainx.data.AppUiState
@@ -180,13 +179,6 @@ fun AppDetailContent(
                                             text = stringResource(R.string.status_not_installed),
                                             container = colors.tertiaryContainer,
                                             content = colors.onTertiaryContainer,
-                                        )
-                                    }
-                                    app.categories.forEach { category ->
-                                        StatusBadge(
-                                            text = category,
-                                            container = colors.secondaryContainer,
-                                            content = colors.onSecondaryContainer,
                                         )
                                     }
                                 }
@@ -529,19 +521,16 @@ fun AppDetailContent(
             title = stringResource(R.string.edit_dialog_title),
             onDismissRequest = { showEdit = false },
         ) {
-            val apps by vm.apps.collectAsStateWithLifecycle()
             EditOptionsDialog(
                 app = app,
-                apps = apps,
                 resetKey = showEdit,
                 onDismiss = { showEdit = false },
-                onSave = { name, versionRegex, apkFilterRegex, categories, includePrereleases ->
+                onSave = { name, versionRegex, apkFilterRegex, includePrereleases ->
                     vm.updateOptions(
                         id = app.id,
                         name = name,
                         versionRegex = versionRegex,
                         apkFilterRegex = apkFilterRegex,
-                        categories = categories,
                         includePrereleases = includePrereleases,
                     )
                     showEdit = false
@@ -582,14 +571,12 @@ fun AppDetailContent(
 @Composable
 private fun EditOptionsDialog(
     app: TrackedApp,
-    apps: List<TrackedApp>,
     resetKey: Any?,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
         versionRegex: String,
         apkFilterRegex: String,
-        categories: List<String>,
         includePrereleases: Boolean,
     ) -> Unit,
 ) {
@@ -597,8 +584,6 @@ private fun EditOptionsDialog(
         val nameState = rememberTextFieldState(app.name)
         val versionState = rememberTextFieldState(app.versionRegex.orEmpty())
         val apkFilterState = rememberTextFieldState(app.apkFilterRegex.orEmpty())
-        val categoryState = rememberTextFieldState()
-        var categories by remember { mutableStateOf(app.categories) }
         var includePre by remember { mutableStateOf(app.includePrereleases) }
 
         Column {
@@ -623,13 +608,6 @@ private fun EditOptionsDialog(
                 lineLimits = TextFieldLineLimits.SingleLine,
             )
             Spacer(Modifier.height(10.dp))
-            CategoryPicker(
-                state = categoryState,
-                apps = apps,
-                selected = categories,
-                onChange = { categories = it },
-            )
-            Spacer(Modifier.height(6.dp))
             SwitchPreference(
                 title = stringResource(R.string.option_prerelease_title),
                 checked = includePre,
@@ -652,7 +630,6 @@ private fun EditOptionsDialog(
                             nameState.text.toString(),
                             versionState.text.toString(),
                             apkFilterState.text.toString(),
-                            categories.withPendingName(categoryState),
                             includePre,
                         )
                     },

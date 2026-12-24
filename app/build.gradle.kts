@@ -16,8 +16,8 @@ android {
         applicationId = "dev.bikram.obtainx"
         minSdk = 26
         targetSdk = 37
-        versionCode = 23701
-        versionName = "2.37.0-miuix"
+        versionCode = 30000
+        versionName = "v3"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -81,6 +81,13 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+
+    // Shizuku privileged installer: `api` supplies the binder/listeners, `aidl` the service
+    // interface used to spawn `pm install`, and `provider` the ShizukuProvider manifest entry.
+    val shizuku = "13.1.5"
+    implementation("dev.rikka.shizuku:api:$shizuku")
+    implementation("dev.rikka.shizuku:provider:$shizuku")
+
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250517")
 }

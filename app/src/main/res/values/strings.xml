@@ -40,7 +40,13 @@
     <!-- App list -->
     <string name="search_hint">Search apps</string>
     <string name="search_empty">No matching apps</string>
-    <string name="filter_all">All</string>
+    <string name="sort_title">Sort apps</string>
+    <string name="sort_current">Sort: %1$s</string>
+    <string name="sort_name_asc">Name A → Z</string>
+    <string name="sort_name_desc">Name Z → A</string>
+    <string name="sort_recently_added">Recently added</string>
+    <string name="sort_recently_checked">Recently checked</string>
+    <string name="sort_update_first">Updates first</string>
     <string name="empty_title">No apps tracked yet</string>
     <string name="empty_desc">Track apps from GitHub, F-Droid, GitLab, Codeberg, direct APK links or any page that links an APK.</string>
     <string name="empty_add">Add your first app</string>
@@ -99,7 +105,6 @@
     <string name="field_display_name">Display name</string>
     <string name="field_version_regex">Version regex (group 1 is used)</string>
     <string name="field_apk_filter">APK asset filter regex</string>
-    <string name="field_category">Category</string>
     <string name="delete_dialog_title">Remove %1$s?</string>
     <string name="delete_dialog_summary">This only removes the tracked entry. The installed app stays on your device.</string>
     <string name="badge_root_install">Root silent install</string>
@@ -111,11 +116,10 @@
     <string name="detected_source">Detected: %1$s</string>
     <string name="advanced_options_title">Advanced options</string>
     <string name="advanced_options_collapse">Tap to collapse</string>
-    <string name="advanced_options_expand">Name override, version regex, APK filter, category</string>
+    <string name="advanced_options_expand">Name override, version regex, APK filter</string>
     <string name="field_name_override">Display name override (optional)</string>
     <string name="field_version_regex_optional">Version regex (optional, group 1 is used)</string>
     <string name="field_apk_filter_optional">APK asset filter regex (optional)</string>
-    <string name="field_category_optional">Category (optional)</string>
     <string name="add_button">Add app</string>
     <string name="add_button_loading">Resolving source…</string>
     <string name="supported_title">Supported sources</string>
@@ -135,7 +139,7 @@
 
     <!-- Backup -->
     <string name="library_title">Your library</string>
-    <string name="library_summary">%1$d tracked apps · %2$d pinned · %3$d categories</string>
+    <string name="library_summary">%1$d tracked apps · %2$d pinned</string>
     <string name="export_backup_title">Export backup</string>
     <string name="export_backup_summary">Save tracked apps and settings as a JSON file</string>
     <string name="import_backup_title">Import backup</string>
@@ -154,11 +158,7 @@
     <!-- Settings -->
     <string name="section_appearance">Appearance</string>
     <string name="setting_theme_title">Theme</string>
-    <string name="setting_theme_summary">Monet modes derive the palette from the wallpaper or the accent color</string>
-    <string name="setting_palette_title">Palette style</string>
-    <string name="setting_palette_summary">Used by Monet modes with a custom accent color</string>
-    <string name="setting_accent_title">Accent color</string>
-    <string name="setting_accent_summary">Seed color for Monet palettes (system wallpaper uses the OS palette)</string>
+    <string name="setting_theme_summary">Follow the system, or choose light or dark</string>
     <string name="setting_language_title">Language</string>
     <string name="setting_language_summary">Interface language for the whole app</string>
     <string name="setting_blur_title">Glass blur effects</string>
@@ -183,7 +183,7 @@
     <string name="root_status_refresh_summary">Tap to check again</string>
     <string name="section_about">About</string>
     <string name="about_title">ObtainX · miuix edition</string>
-    <string name="about_desc">Version 2.37.0-miuix · native Kotlin / Jetpack Compose rewrite of ObtainX with the miuix UI library (0.9.5-rc06).</string>
+    <string name="about_desc">Version v3 · native Kotlin / Jetpack Compose rewrite of ObtainX with the miuix UI library (0.9.5-rc06).</string>
     <string name="link_obtainx_title">ObtainX project</string>
     <string name="link_obtainx_summary">github.com/bikram-agarwal/ObtainX</string>
     <string name="link_miuix_title">miuix UI library</string>
@@ -193,27 +193,6 @@
     <string name="theme_system">Follow system</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
-    <string name="theme_monet_system">Monet · follow system</string>
-    <string name="theme_monet_light">Monet · light</string>
-    <string name="theme_monet_dark">Monet · dark</string>
-    <string name="palette_tonal_spot">Tonal Spot</string>
-    <string name="palette_neutral">Neutral</string>
-    <string name="palette_vibrant">Vibrant</string>
-    <string name="palette_expressive">Expressive</string>
-    <string name="palette_rainbow">Rainbow</string>
-    <string name="palette_fruit_salad">Fruit Salad</string>
-    <string name="palette_monochrome">Monochrome</string>
-    <string name="palette_fidelity">Fidelity</string>
-    <string name="palette_content">Content</string>
-    <string name="palette_cmf">CMF</string>
-    <string name="accent_system">System wallpaper</string>
-    <string name="accent_blue">Blue</string>
-    <string name="accent_green">Green</string>
-    <string name="accent_purple">Purple</string>
-    <string name="accent_yellow">Yellow</string>
-    <string name="accent_orange">Orange</string>
-    <string name="accent_pink">Pink</string>
-    <string name="accent_teal">Teal</string>
     <string name="lang_system">Follow system</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>

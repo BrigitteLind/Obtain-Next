@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- APKs retained for asynchronous third-party installers. -->
+    <files-path
+        name="third_party_install"
+        path="third_party_install/" />
+</paths>

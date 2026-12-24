@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -35,8 +34,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.ObtainXViewModel
 import dev.bikram.obtainx.R
+import dev.bikram.obtainx.data.AppSort
 import dev.bikram.obtainx.data.AppUiState
 import dev.bikram.obtainx.data.UpdateStatus
 import top.yukonga.miuix.kmp.basic.Button
@@ -50,8 +51,8 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
-import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
 import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -73,23 +74,9 @@ fun AppListContent(
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
-    val categories = remember(states) {
-        states.flatMap { it.app.categories }.distinct().sorted()
-    }
-    // Empty labels are never persisted, so "" can represent unassigned apps; null means all.
-    val filters = remember(categories, states) {
-        if (categories.isNotEmpty() && states.any { it.app.categories.isEmpty() }) categories + "" else categories
-    }
-    var managing by rememberSaveable { mutableStateOf(false) }
-    var selectedCategory by rememberSaveable { mutableStateOf<String?>(null) }
-    val visible = remember(states, selectedCategory, filters) {
-        val cat = selectedCategory
-        when {
-            cat == null || cat !in filters -> states
-            cat.isEmpty() -> states.filter { it.app.categories.isEmpty() }
-            else -> states.filter { cat in it.app.categories }
-        }
-    }
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val sort = AppSort.fromId(settings.sortMode)
+    var showSort by rememberSaveable { mutableStateOf(false) }
     val updateCount = states.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
     val colors = MiuixTheme.colorScheme
 
@@ -101,7 +88,6 @@ fun AppListContent(
         updateCount > 0 -> stringResource(R.string.apps_subtitle_updates, states.size, updateCount)
         else -> stringResource(R.string.apps_subtitle_ok, states.size)
     }
-    val allLabel = stringResource(R.string.filter_all)
     val searchLabel = stringResource(R.string.search_hint)
 
     BackHandler(enabled = searchExpanded) { searchExpanded = false }
@@ -123,6 +109,12 @@ fun AppListContent(
                                 barAlpha = { barAlpha.value },
                             ),
                             actions = {
+                                TopBarIconButton(
+                                    onClick = { showSort = true },
+                                    icon = AppSymbols.Sort1,
+                                    contentDescription = stringResource(R.string.sort_title),
+                                    enabled = states.isNotEmpty(),
+                                )
                                 TopBarIconButton(
                                     onClick = { searchExpanded = true },
                                     icon = AppSymbols.Search,
@@ -153,47 +145,18 @@ fun AppListContent(
                         .padding(top = innerPadding.calculateTopPadding()),
                 ) {
                     if (states.isNotEmpty()) {
-                        val uncategorized = stringResource(R.string.categories_unassigned)
-                        val tabs = listOf(allLabel) + filters.map { it.ifEmpty { uncategorized } }
-                        val selectedIndex = selectedCategory?.let { filters.indexOf(it) + 1 } ?: 0
-                        val select: (Int) -> Unit = { selectedCategory = filters.getOrNull(it - 1) }
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalCutoutPadding()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                                .padding(horizontal = 12.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            if (filters.isEmpty()) {
-                                TextButton(
-                                    text = stringResource(R.string.categories_manage),
-                                    onClick = { managing = true },
-                                )
-                            } else {
-                                if (backdrop != null && tabs.size <= 3 && tabs.all { it.length <= 10 }) {
-                                    GlassSegmentedTabRow(
-                                        tabs = tabs,
-                                        selectedIndex = selectedIndex,
-                                        onSelect = select,
-                                        backdrop = backdrop,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                } else {
-                                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(tabs.size) { idx ->
-                                            FilterChip(
-                                                text = tabs[idx],
-                                                selected = selectedIndex == idx,
-                                                onClick = { select(idx) },
-                                            )
-                                        }
-                                    }
-                                }
-                                TopBarIconButton(
-                                    icon = AppSymbols.GridView,
-                                    contentDescription = stringResource(R.string.categories_manage),
-                                    onClick = { managing = true },
-                                )
-                            }
+                            TextButton(
+                                text = stringResource(R.string.sort_current, appSortLabel(sort)),
+                                onClick = { showSort = true },
+                                minHeight = 34.dp,
+                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
+                                textStyle = MiuixTheme.textStyles.footnote1,
+                            )
                         }
                     }
 
@@ -214,12 +177,12 @@ fun AppListContent(
                                 .nestedScroll(scrollBehavior.nestedScrollConnection),
                             contentPadding = contentPadding,
                         ) {
-                            if (visible.isEmpty()) {
+                            if (states.isEmpty()) {
                                 item(key = "empty") {
                                     EmptyState(onGoAdd)
                                 }
                             } else {
-                                items(visible, key = { it.app.id }) { state ->
+                                items(states, key = { it.app.id }) { state ->
                                     AppCard(
                                         state = state,
                                         downloading = downloading.contains(state.app.id),
@@ -265,7 +228,7 @@ fun AppListContent(
                 closeIcon = AppSymbols.Close1,
             ) { query ->
                 SearchResults(
-                    states = visible,
+                    states = states,
                     query = query,
                     bottomPadding = bottomPadding,
                     onOpen = { id ->
@@ -274,21 +237,26 @@ fun AppListContent(
                     },
                 )
             }
-            CategoryManager(
-                show = managing,
-                categories = categories,
-                apps = states.map { it.app },
-                onDismiss = { managing = false },
-                onRename = { old, new ->
-                    vm.renameCategory(old, new)
-                    if (selectedCategory == old) selectedCategory = new
-                },
-                onDelete = { name ->
-                    vm.deleteCategory(name)
-                    if (selectedCategory == name) selectedCategory = null
-                },
-                onSetMembers = vm::setCategoryMembers,
-            )
+            GlassDialog(
+                show = showSort,
+                backdrop = LocalPageBackdrop.current,
+                title = stringResource(R.string.sort_title),
+                onDismissRequest = { showSort = false },
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppSort.entries.forEach { mode ->
+                        FilterChip(
+                            text = appSortLabel(mode),
+                            selected = mode == sort,
+                            onClick = {
+                                vm.updateSettings { it.copy(sortMode = mode.id) }
+                                showSort = false
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -309,8 +277,7 @@ private fun SearchResults(
                 val app = state.app
                 app.name.contains(trimmed, ignoreCase = true) ||
                     app.author.contains(trimmed, ignoreCase = true) ||
-                    app.packageName?.contains(trimmed, ignoreCase = true) == true ||
-                    app.categories.any { it.contains(trimmed, ignoreCase = true) }
+                    app.packageName?.contains(trimmed, ignoreCase = true) == true
             }
         }
     }
@@ -497,7 +464,7 @@ private fun AppCard(
                     text = listOfNotNull(
                         app.author.takeIf { it.isNotBlank() },
                         app.sourceType.localizedShort(),
-                    ).distinct().plus(app.categories).joinToString(" · "),
+                    ).distinct().joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,

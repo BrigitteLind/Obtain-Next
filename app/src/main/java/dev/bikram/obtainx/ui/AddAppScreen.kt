@@ -24,7 +24,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.ObtainXViewModel
 import dev.bikram.obtainx.R
 import dev.bikram.obtainx.data.SourceType
@@ -58,9 +57,6 @@ fun AddAppContent(
     val nameState = rememberTextFieldState()
     val versionState = rememberTextFieldState()
     val apkFilterState = rememberTextFieldState()
-    val categoryState = rememberTextFieldState()
-    val apps by vm.apps.collectAsStateWithLifecycle()
-    var categories by rememberSaveable { mutableStateOf(emptyList<String>()) }
     var includePrereleases by rememberSaveable { mutableStateOf(defaultIncludePrereleases) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
@@ -195,14 +191,6 @@ fun AddAppContent(
                                         enabled = !loading,
                                         lineLimits = TextFieldLineLimits.SingleLine,
                                     )
-                                    Spacer(Modifier.height(10.dp))
-                                    CategoryPicker(
-                                        state = categoryState,
-                                        apps = apps,
-                                        selected = categories,
-                                        onChange = { categories = it },
-                                        enabled = !loading,
-                                    )
                                 }
                             },
                         )
@@ -242,7 +230,6 @@ fun AddAppContent(
                                 nameOverride = nameState.text.toString(),
                                 versionRegex = versionState.text.toString(),
                                 apkFilterRegex = apkFilterState.text.toString(),
-                                categories = categories.withPendingName(categoryState),
                                 onResult = { ok, msg ->
                                     loading = false
                                     if (ok) {
@@ -250,8 +237,6 @@ fun AddAppContent(
                                         nameState.clearText()
                                         versionState.clearText()
                                         apkFilterState.clearText()
-                                        categoryState.clearText()
-                                        categories = emptyList()
                                         showAdvanced = false
                                         error = null
                                         onAdded()

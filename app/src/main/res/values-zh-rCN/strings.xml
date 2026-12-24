@@ -40,7 +40,13 @@
     <!-- App list -->
     <string name="search_hint">搜索应用</string>
     <string name="search_empty">没有匹配的应用</string>
-    <string name="filter_all">全部</string>
+    <string name="sort_title">应用排序</string>
+    <string name="sort_current">排序：%1$s</string>
+    <string name="sort_name_asc">名称 A → Z</string>
+    <string name="sort_name_desc">名称 Z → A</string>
+    <string name="sort_recently_added">最近添加</string>
+    <string name="sort_recently_checked">最近检查</string>
+    <string name="sort_update_first">有更新优先</string>
     <string name="empty_title">还没有跟踪任何应用</string>
     <string name="empty_desc">支持跟踪 GitHub、F-Droid、GitLab、Codeberg、APK 直链，以及任何包含 APK 链接的网页。</string>
     <string name="empty_add">添加第一个应用</string>
@@ -99,7 +105,6 @@
     <string name="field_display_name">显示名称</string>
     <string name="field_version_regex">版本正则（使用第 1 个分组）</string>
     <string name="field_apk_filter">APK 资产过滤正则</string>
-    <string name="field_category">分类</string>
     <string name="delete_dialog_title">移除 %1$s？</string>
     <string name="delete_dialog_summary">仅移除跟踪条目，已安装的应用仍保留在设备上。</string>
     <string name="badge_root_install">Root 静默安装</string>
@@ -111,11 +116,10 @@
     <string name="detected_source">已识别：%1$s</string>
     <string name="advanced_options_title">高级选项</string>
     <string name="advanced_options_collapse">点击收起</string>
-    <string name="advanced_options_expand">名称覆盖、版本正则、APK 过滤、分类</string>
+    <string name="advanced_options_expand">名称覆盖、版本正则、APK 过滤</string>
     <string name="field_name_override">显示名称覆盖（可选）</string>
     <string name="field_version_regex_optional">版本正则（可选，使用第 1 个分组）</string>
     <string name="field_apk_filter_optional">APK 资产过滤正则（可选）</string>
-    <string name="field_category_optional">分类（可选）</string>
     <string name="add_button">添加应用</string>
     <string name="add_button_loading">正在解析来源…</string>
     <string name="supported_title">支持的来源</string>
@@ -135,7 +139,7 @@
 
     <!-- Backup -->
     <string name="library_title">我的应用库</string>
-    <string name="library_summary">%1$d 个跟踪应用 · %2$d 个置顶 · %3$d 个分类</string>
+    <string name="library_summary">%1$d 个跟踪应用 · %2$d 个置顶</string>
     <string name="export_backup_title">导出备份</string>
     <string name="export_backup_summary">将跟踪的应用和设置保存为 JSON 文件</string>
     <string name="import_backup_title">导入备份</string>
@@ -154,11 +158,7 @@
     <!-- Settings -->
     <string name="section_appearance">外观</string>
     <string name="setting_theme_title">主题</string>
-    <string name="setting_theme_summary">Monet 模式根据壁纸或强调色生成配色</string>
-    <string name="setting_palette_title">调色板风格</string>
-    <string name="setting_palette_summary">用于使用自定义强调色的 Monet 模式</string>
-    <string name="setting_accent_title">强调色</string>
-    <string name="setting_accent_summary">Monet 调色板的种子颜色（跟随壁纸时使用系统配色）</string>
+    <string name="setting_theme_summary">跟随系统，或选择浅色、深色</string>
     <string name="setting_language_title">语言</string>
     <string name="setting_language_summary">整个应用的界面语言</string>
     <string name="setting_blur_title">玻璃模糊效果</string>
@@ -183,7 +183,7 @@
     <string name="root_status_refresh_summary">点击重新检测</string>
     <string name="section_about">关于</string>
     <string name="about_title">ObtainX · miuix 版</string>
-    <string name="about_desc">版本 2.37.0-miuix · 使用 miuix UI 库（0.9.5-rc06）以原生 Kotlin / Jetpack Compose 重写的 ObtainX。</string>
+    <string name="about_desc">版本 v3 · 使用 miuix UI 库（0.9.5-rc06）以原生 Kotlin / Jetpack Compose 重写的 ObtainX。</string>
     <string name="link_obtainx_title">ObtainX 项目</string>
     <string name="link_obtainx_summary">github.com/bikram-agarwal/ObtainX</string>
     <string name="link_miuix_title">miuix UI 库</string>
@@ -193,27 +193,6 @@
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
     <string name="theme_dark">深色</string>
-    <string name="theme_monet_system">Monet · 跟随系统</string>
-    <string name="theme_monet_light">Monet · 浅色</string>
-    <string name="theme_monet_dark">Monet · 深色</string>
-    <string name="palette_tonal_spot">色调</string>
-    <string name="palette_neutral">中性</string>
-    <string name="palette_vibrant">鲜艳</string>
-    <string name="palette_expressive">表现力</string>
-    <string name="palette_rainbow">彩虹</string>
-    <string name="palette_fruit_salad">水果沙拉</string>
-    <string name="palette_monochrome">单色</string>
-    <string name="palette_fidelity">高保真</string>
-    <string name="palette_content">内容</string>
-    <string name="palette_cmf">CMF</string>
-    <string name="accent_system">系统壁纸</string>
-    <string name="accent_blue">蓝色</string>
-    <string name="accent_green">绿色</string>
-    <string name="accent_purple">紫色</string>
-    <string name="accent_yellow">黄色</string>
-    <string name="accent_orange">橙色</string>
-    <string name="accent_pink">粉色</string>
-    <string name="accent_teal">青色</string>
     <string name="lang_system">跟随系统</string>
     <string name="lang_zh">简体中文</string>
     <string name="lang_en">English</string>

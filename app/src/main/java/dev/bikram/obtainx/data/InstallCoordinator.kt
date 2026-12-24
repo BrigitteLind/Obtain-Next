@@ -16,6 +16,8 @@ class InstallCoordinator(
     private val store: AppStore,
     private val installer: Installer,
     private val rootInstaller: RootInstaller,
+    private val shizukuInstaller: ShizukuInstaller,
+    private val thirdPartyInstaller: ThirdPartyInstaller,
     private val rootAvailable: MutableStateFlow<Boolean?>,
     busyInstalling: MutableStateFlow<Set<String>>,
     private val onEvent: (InstallEvent) -> Unit,
@@ -40,7 +42,8 @@ class InstallCoordinator(
                 when {
                     target == null || !target.matches(find(appId)) -> stale(appId)
                     target.latestApkUrl.isNullOrBlank() -> failed(appId, R.string.msg_no_apk_link)
-                    !mayPrompt && !installer.canInstall() && !canTryRoot() -> failed(appId, R.string.install_permission_denied)
+                    !mayPrompt && installMethod() == InstallMethod.SYSTEM && !installer.canInstall() ->
+                        failed(appId, R.string.install_permission_denied)
                     else -> downloadAndInstall(target, batch)
                 }
             } catch (e: CancellationException) {
@@ -67,7 +70,7 @@ class InstallCoordinator(
                 }
                 val version = archive.versionName?.takeIf { it.isNotBlank() } ?: app.latestVersion.orEmpty()
                 val event = installDownloaded(app, version, file, batch)
-                if (event is InstallEvent.Success) {
+                if (event is InstallEvent.Success || event is InstallEvent.HandedOff) {
                     store.update(app.id) { it.copy(packageName = archive.packageName) }
                 }
                 event
@@ -87,20 +90,37 @@ class InstallCoordinator(
 
     private suspend fun installDownloaded(app: TrackedApp, version: String, file: File, batch: InstallBatch): InstallEvent {
         if (!app.matches(find(app.id))) return stale(app.id)
-        if (canTryRoot() && rootAvailable.value == null) rootAvailable.value = rootInstaller.isAvailable()
-        if (canTryRoot()) {
-            if (!app.matches(find(app.id))) return stale(app.id)
-            when (val result = rootInstaller.install(file)) {
-                RootResult.Success -> return InstallEvent.Success(app.id, version, viaRoot = true)
-                RootResult.Unavailable -> {
-                    rootAvailable.value = false
-                    onMessage(AppStrings.get(R.string.msg_root_unavailable_fallback))
+        when (installMethod()) {
+            InstallMethod.SHIZUKU -> {
+                if (!app.matches(find(app.id))) return stale(app.id)
+                return when (val result = shizukuInstaller.install(file)) {
+                    RootResult.Success -> InstallEvent.Success(app.id, version, viaShizuku = true)
+                    RootResult.Unavailable -> failed(app.id, R.string.install_shizuku_unavailable)
+                    is RootResult.Failed -> InstallEvent.Failed(
+                        app.id, AppStrings.get(R.string.install_shizuku_failed, result.message),
+                    )
                 }
-                is RootResult.Failed -> return InstallEvent.Failed(
-                    app.id, AppStrings.get(R.string.msg_root_install_failed, result.message),
-                )
             }
+            InstallMethod.THIRD_PARTY -> return handOffToThirdParty(app, version, file)
+            InstallMethod.ROOT -> {
+                if (rootAvailable.value == null) rootAvailable.value = rootInstaller.isAvailable()
+                if (canTryRoot()) {
+                    if (!app.matches(find(app.id))) return stale(app.id)
+                    when (val result = rootInstaller.install(file)) {
+                        RootResult.Success -> return InstallEvent.Success(app.id, version, viaRoot = true)
+                        RootResult.Unavailable -> {
+                            rootAvailable.value = false
+                            onMessage(AppStrings.get(R.string.msg_root_unavailable_fallback))
+                        }
+                        is RootResult.Failed -> return InstallEvent.Failed(
+                            app.id, AppStrings.get(R.string.msg_root_install_failed, result.message),
+                        )
+                    }
+                }
+            }
+            InstallMethod.SYSTEM -> Unit
         }
+        // System installer path: also the existing root fallback when `su` is unavailable.
         if (!installer.canInstall()) {
             if (batch.permissionDeclined) return failed(app.id, R.string.install_permission_denied)
             when (permission.request(batch, requestPermission, installer::canInstall)) {
@@ -113,7 +133,28 @@ class InstallCoordinator(
         return installer.installApk(app.id, version, file)
     }
 
-    private fun canTryRoot() = store.settings.value.rootInstall && rootAvailable.value != false
+    private suspend fun handOffToThirdParty(app: TrackedApp, version: String, file: File): InstallEvent {
+        val directory = File(context.filesDir, ThirdPartyInstall.DIR_NAME)
+        val retained = try {
+            retainApkForThirdParty(file, directory)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return InstallEvent.Failed(
+                app.id, AppStrings.get(R.string.install_handoff_failed, e.message.orEmpty()),
+            )
+        }
+        val launched = thirdPartyInstaller.launch(retained, store.settings.value.thirdPartyInstallerPackage)
+        return if (launched) {
+            InstallEvent.HandedOff(app.id, version)
+        } else {
+            deleteRetainedApk(retained)
+            failed(app.id, R.string.install_no_third_party_app)
+        }
+    }
+
+    private fun installMethod() = InstallMethod.fromId(store.settings.value.installMethod)
+    private fun canTryRoot() = installMethod() == InstallMethod.ROOT && rootAvailable.value != false
     private fun find(id: String) = store.apps.value.firstOrNull { it.id == id }
     private fun failed(id: String, @StringRes reason: Int) = InstallEvent.Failed(id, AppStrings.get(reason))
     private fun stale(id: String) = failed(id, R.string.install_target_changed)

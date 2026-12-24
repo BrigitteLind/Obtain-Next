@@ -17,6 +17,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Install
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.icon.symbol.Update
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
@@ -34,6 +35,7 @@ object AppSymbols {
     val Refresh by lazy { MiuixIcons.Symbol.Refresh.toImageVector(defaultSize = 28.dp) }
     val Search by lazy { MiuixIcons.Symbol.Search.toImageVector(defaultSize = 28.dp) }
     val Settings by lazy { MiuixIcons.Symbol.AppSettings.toImageVector(defaultSize = 28.dp) }
+    val Sort1 by lazy { MiuixIcons.Symbol.Sort1.toImageVector(defaultSize = 28.dp) }
     val Update by lazy { MiuixIcons.Symbol.Update.toImageVector(defaultSize = 28.dp) }
 }
 

@@ -44,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainx.ObtainXViewModel
 import dev.bikram.obtainx.R
 import dev.bikram.obtainx.data.AppLanguageTags
+import dev.bikram.obtainx.data.AppStore
+import dev.bikram.obtainx.data.InstallMethod
 import dev.bikram.obtainx.data.LANGUAGE_SYSTEM
 import dev.bikram.obtainx.data.Settings
 import dev.bikram.obtainx.data.UpdateWorker
@@ -76,9 +78,34 @@ fun SettingsContent(
     val pageBackdrop = LocalPageBackdrop.current
 
     val themeOptions = themeModeLabels()
-    val paletteOptions = paletteLabels()
-    val accentOptions = accentLabels()
     val languageOptions = appLanguageLabels()
+    val shizukuStatus by vm.shizukuStatus.collectAsStateWithLifecycle()
+    val thirdPartyInstallers by vm.thirdPartyInstallers.collectAsStateWithLifecycle()
+    val installMethod = InstallMethod.fromId(settings.installMethod)
+    val installMethodOptions = listOf(
+        stringResource(R.string.install_method_system),
+        stringResource(R.string.install_method_shizuku),
+        stringResource(R.string.install_method_third_party),
+        stringResource(R.string.install_method_root),
+    )
+    val installMethodIndex = when (installMethod) {
+        InstallMethod.SYSTEM -> 0
+        InstallMethod.SHIZUKU -> 1
+        InstallMethod.THIRD_PARTY -> 2
+        InstallMethod.ROOT -> 3
+    }
+    val shizukuSummary = when {
+        !shizukuStatus.running && !shizukuStatus.installed -> stringResource(R.string.shizuku_status_not_installed)
+        !shizukuStatus.running -> stringResource(R.string.shizuku_status_not_running)
+        !shizukuStatus.granted -> stringResource(R.string.shizuku_status_not_granted)
+        else -> stringResource(R.string.shizuku_status_granted)
+    }
+    val thirdPartyLabels = listOf(stringResource(R.string.installer_choose_each_time)) +
+        thirdPartyInstallers.map { it.label.ifBlank { it.packageName } }
+    val thirdPartyIndex = settings.thirdPartyInstallerPackage?.let { pkg ->
+        val found = thirdPartyInstallers.indexOfFirst { it.packageName == pkg }
+        if (found >= 0) found + 1 else 0
+    } ?: 0
     val hasToken by vm.hasGitHubToken.collectAsStateWithLifecycle()
     var showToken by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -86,6 +113,8 @@ fun SettingsContent(
     var showPermissionHelp by remember { mutableStateOf(false) }
     LifecycleResumeEffect(context) {
         canNotify = UpdateWorker.canNotify(context)
+        vm.refreshShizukuState()
+        vm.refreshThirdPartyInstallers()
         onPauseOrDispose { }
     }
     fun enableIfAllowed() {
@@ -100,12 +129,6 @@ fun SettingsContent(
         enableIfAllowed()
     }
 
-    val rootSummary = when {
-        !settings.rootInstall -> stringResource(R.string.setting_root_summary_disabled)
-        rootAvailable == null -> stringResource(R.string.setting_root_summary_checking)
-        rootAvailable -> stringResource(R.string.setting_root_summary_granted)
-        else -> stringResource(R.string.setting_root_summary_unavailable)
-    }
     val rootStatus = when (rootAvailable) {
         null -> stringResource(R.string.root_status_checking)
         true -> stringResource(R.string.root_status_granted)
@@ -150,33 +173,10 @@ fun SettingsContent(
                             title = stringResource(R.string.setting_theme_title),
                             summary = stringResource(R.string.setting_theme_summary),
                             items = themeOptions,
-                            selectedIndex = settings.themeMode.coerceIn(0, themeOptions.lastIndex),
+                            selectedIndex = AppStore.normalizeThemeMode(settings.themeMode)
+                                .coerceIn(0, themeOptions.lastIndex),
                             onSelectedIndexChange = { idx ->
                                 vm.updateSettings { it.copy(themeMode = idx) }
-                            },
-                            backdrop = pageBackdrop,
-                        )
-                    },
-                    CardItem("palette") {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.setting_palette_title),
-                            summary = stringResource(R.string.setting_palette_summary),
-                            items = paletteOptions,
-                            selectedIndex = settings.paletteStyle.coerceIn(0, paletteOptions.lastIndex),
-                            onSelectedIndexChange = { idx ->
-                                vm.updateSettings { it.copy(paletteStyle = idx) }
-                            },
-                            backdrop = pageBackdrop,
-                        )
-                    },
-                    CardItem("accent") {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.setting_accent_title),
-                            summary = stringResource(R.string.setting_accent_summary),
-                            items = accentOptions,
-                            selectedIndex = settings.keyColorIndex.coerceIn(0, accentOptions.lastIndex),
-                            onSelectedIndexChange = { idx ->
-                                vm.updateSettings { it.copy(keyColorIndex = idx) }
                             },
                             backdrop = pageBackdrop,
                         )
@@ -288,18 +288,70 @@ fun SettingsContent(
             groupedCardItems(
                 keyPrefix = "settings_installation",
                 items = listOf(
-                    CardItem("rootInstall") {
-                        SwitchPreference(
-                            title = stringResource(R.string.setting_root_title),
-                            summary = rootSummary,
-                            checked = settings.rootInstall,
-                            onCheckedChange = { value ->
-                                vm.updateSettings { it.copy(rootInstall = value) }
-                                if (value) vm.refreshRootState()
+                    CardItem("installMethod") {
+                        GlassDropdownPreference(
+                            title = stringResource(R.string.setting_install_method_title),
+                            summary = stringResource(R.string.setting_install_method_summary),
+                            items = installMethodOptions,
+                            selectedIndex = installMethodIndex,
+                            onSelectedIndexChange = { idx ->
+                                val selected = when (idx) {
+                                    1 -> InstallMethod.SHIZUKU
+                                    2 -> InstallMethod.THIRD_PARTY
+                                    3 -> InstallMethod.ROOT
+                                    else -> InstallMethod.SYSTEM
+                                }
+                                vm.updateSettings {
+                                    it.copy(
+                                        installMethod = selected.id,
+                                        rootInstall = selected == InstallMethod.ROOT,
+                                    )
+                                }
                             },
+                            backdrop = pageBackdrop,
                         )
                     },
-                    if (settings.rootInstall) CardItem("rootStatus") {
+                    if (installMethod == InstallMethod.SHIZUKU) CardItem("shizukuStatus") {
+                        ArrowPreference(
+                            title = stringResource(R.string.shizuku_status_title),
+                            summary = shizukuSummary,
+                            onClick = {
+                                if (shizukuStatus.available) vm.refreshShizukuState() else vm.requestShizukuPermission()
+                            },
+                        )
+                    } else null,
+                    if (installMethod == InstallMethod.THIRD_PARTY) CardItem("thirdPartyInstaller") {
+                        GlassDropdownPreference(
+                            title = stringResource(R.string.third_party_installer_title),
+                            summary = if (thirdPartyInstallers.isEmpty()) {
+                                stringResource(R.string.third_party_installer_none)
+                            } else {
+                                stringResource(R.string.third_party_installer_summary)
+                            },
+                            items = thirdPartyLabels,
+                            selectedIndex = thirdPartyIndex.coerceIn(0, thirdPartyLabels.lastIndex),
+                            onSelectedIndexChange = { idx ->
+                                vm.updateSettings {
+                                    it.copy(
+                                        thirdPartyInstallerPackage = if (idx <= 0) {
+                                            null
+                                        } else {
+                                            thirdPartyInstallers.getOrNull(idx - 1)?.packageName
+                                        },
+                                    )
+                                }
+                            },
+                            backdrop = pageBackdrop,
+                        )
+                    } else null,
+                    if (installMethod == InstallMethod.THIRD_PARTY) CardItem("thirdPartyRefresh") {
+                        ArrowPreference(
+                            title = stringResource(R.string.third_party_refresh_title),
+                            summary = stringResource(R.string.third_party_refresh_summary),
+                            onClick = { vm.refreshThirdPartyInstallers() },
+                        )
+                    } else null,
+                    if (installMethod == InstallMethod.ROOT) CardItem("rootStatus") {
                         ArrowPreference(
                             title = rootStatus,
                             summary = stringResource(R.string.root_status_refresh_summary),
