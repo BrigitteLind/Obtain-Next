@@ -19,8 +19,20 @@ object VersionCompare {
 
     private val RELEASE_WORDS = setOf("final", "release", "stable", "ga")
 
-    private fun normalize(v: String): String =
-        v.trim().trimStart('v', 'V').trim()
+    /**
+     * Some projects append the Android versionCode to the release tag, e.g. "v1.1(101000)"
+     * while the installed versionName is "1.1". A pure numeric parenthesized suffix is
+     * build metadata, not a version segment, so it must not make the tag look newer.
+     * Parenthesized text such as "(beta)" or a mid-version "(2)" is left alone; a build
+     * code is only removed when it sits at the very end and leaves a version behind it.
+     */
+    private val BUILD_CODE_SUFFIX = Regex("""\(\s*\d+\s*\)\s*$""")
+
+    private fun normalize(v: String): String {
+        val trimmed = v.trim().trimStart('v', 'V').trim()
+        val stripped = trimmed.replace(BUILD_CODE_SUFFIX, "").trimEnd()
+        return if (stripped.isNotEmpty()) stripped else trimmed
+    }
 
     private fun tokenize(v: String): List<String> {
         val out = ArrayList<String>()

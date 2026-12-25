@@ -131,4 +131,31 @@ class UpdateChecksTest {
         assertEquals("Example", result.name)
         assertEquals(UpdateStatus.UP_TO_DATE, result.uiState(versions).status)
     }
+
+    @Test
+    fun stellarBuildCodeInTagDoesNotReportAnUpdateWhenTheLatestVersionIsInstalled() {
+        val pkg = "roro.stellar.manager"
+        val stellar = TrackedApp(
+            "stellar", "https://github.com/roro2239/Stellar", SourceType.GITHUB, "Stellar",
+            packageName = pkg, latestVersion = "v1.1(101000)",
+            latestApkUrl = "https://github.com/roro2239/Stellar/releases/download/v1.1%28101000%29/stellar-v1.1-release.apk",
+        )
+        val latestInstalled = mapOf(pkg to "1.1")
+        val state = stellar.uiState(latestInstalled)
+        assertEquals(UpdateStatus.UP_TO_DATE, state.status)
+        // The raw tag stays intact for display and skipVersion matching.
+        assertEquals("v1.1(101000)", state.app.latestVersion)
+        assertEquals(UpdateStatus.UP_TO_DATE, stellar.updateStatus("1.1"))
+        assertFalse(CheckResult(stellar).canInstall(stellar, latestInstalled))
+
+        // A genuinely older installed version still gets the update.
+        val olderInstalled = mapOf(pkg to "1.0.19")
+        assertEquals(UpdateStatus.UPDATE_AVAILABLE, stellar.uiState(olderInstalled).status)
+        assertTrue(CheckResult(stellar).canInstall(stellar, olderInstalled))
+
+        // An older tagged build code does not make the app look outdated.
+        val stale = stellar.copy(latestVersion = "v1.0.19(100190)")
+        assertEquals(UpdateStatus.UP_TO_DATE, stale.uiState(latestInstalled).status)
+        assertFalse(CheckResult(stale).canInstall(stale, latestInstalled))
+    }
 }

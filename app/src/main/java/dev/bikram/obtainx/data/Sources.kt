@@ -87,16 +87,23 @@ object SourceResolver {
 
     // ------------------------------------------------------------- HTTP
 
+    /** Only the exact GitHub API origin may ever receive the bearer token. */
+    private fun HttpUrl.isTrustedGitHubApi(): Boolean =
+        isHttps && host == "api.github.com" && port == 443 && username.isEmpty() && password.isEmpty()
+
+    /** GitHub answers 301/308 for renamed or transferred repositories. */
+    private val GITHUB_API_REDIRECT_CODES = setOf(301, 308)
+    private const val MAX_GITHUB_API_REDIRECTS = 3
+
     /** Authorization is opt-in for release lookups, never inferred from a pasted URL. */
     internal fun githubRequest(client: OkHttpClient, target: HttpUrl, token: String?): Pair<OkHttpClient, Request> {
         val request = Request.Builder().url(target)
             .header("User-Agent", HttpClient.USER_AGENT)
             .header("Accept", HttpClient.GITHUB_ACCEPT)
-        val trusted = target.isHttps && target.host == "api.github.com" && target.port == 443 &&
-            target.username.isEmpty() && target.password.isEmpty()
-        val value = if (trusted) normalizedGitHubToken(token) else null
+        val value = if (target.isTrustedGitHubApi()) normalizedGitHubToken(token) else null
         if (value == null) return client to request.build()
-        // Never follow a redirect with credentials, even when it stays on GitHub.
+        // Never let the HTTP client follow a redirect with credentials; getGitHubApi follows
+        // only vetted same-origin hops manually, rebuilding each request through this function.
         val authenticated = client.newBuilder().followRedirects(false).followSslRedirects(false).build()
         return authenticated to request.header("Authorization", "Bearer $value").build()
     }
@@ -104,14 +111,48 @@ object SourceResolver {
     private fun OkHttpClient.get(url: String, githubApi: Boolean = false, githubToken: String? = null): String {
         val target = url.toHttpUrlOrNull() ?: throw SourceException(AppStrings.get(R.string.err_invalid_url))
         return try {
-            val (client, request) = if (githubApi) githubRequest(this, target, githubToken)
-            else this to Request.Builder().url(target).header("User-Agent", HttpClient.USER_AGENT).build()
-            client.newCall(request).execute().use { resp -> handleResponse(url, resp) }
+            if (githubApi) getGitHubApi(target, githubToken)
+            else newCall(Request.Builder().url(target).header("User-Agent", HttpClient.USER_AGENT).build())
+                .execute().use { resp -> handleResponse(url, resp) }
         } catch (e: SourceException) {
             throw e
         } catch (e: Exception) {
             val detail = if (githubApi) null else e.message
             throw SourceException(AppStrings.get(R.string.err_network, detail ?: AppStrings.get(R.string.err_request_failed_generic)))
+        }
+    }
+
+    /**
+     * The authenticated client disables automatic redirects, so a renamed repository's
+     * 301/308 to another api.github.com path would otherwise fail the release lookup.
+     * Follow those hops manually: a small bounded number of them, only when the Location
+     * resolves back to the exact trusted GitHub API origin, and only for a request that
+     * actually carried the bearer token. Every hop is rebuilt through [githubRequest],
+     * which is the single place that attaches Authorization. Anything else keeps the
+     * existing error and is never requested.
+     */
+    private fun OkHttpClient.getGitHubApi(target: HttpUrl, githubToken: String?): String {
+        var current = target
+        var redirects = 0
+        val visited = HashSet<String>()
+        visited.add(current.toString())
+        while (true) {
+            val (client, request) = githubRequest(this, current, githubToken)
+            val authenticated = request.header("Authorization") != null
+            client.newCall(request).execute().use { resp ->
+                val followable = authenticated && resp.code in GITHUB_API_REDIRECT_CODES
+                if (!followable) return handleResponse(current.toString(), resp)
+                val next = resp.header("Location")?.let { location ->
+                    runCatching { current.resolve(location) }.getOrNull()
+                }
+                if (next == null || !next.isTrustedGitHubApi() ||
+                    redirects >= MAX_GITHUB_API_REDIRECTS || !visited.add(next.toString())
+                ) {
+                    return handleResponse(current.toString(), resp)
+                }
+                redirects++
+                current = next
+            }
         }
     }
 

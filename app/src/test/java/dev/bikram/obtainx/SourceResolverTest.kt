@@ -6,7 +6,9 @@ import dev.bikram.obtainx.data.SourceException
 import dev.bikram.obtainx.data.SourceResolver
 import dev.bikram.obtainx.data.SourceType
 import dev.bikram.obtainx.data.TrackedApp
+import dev.bikram.obtainx.data.UpdateStatus
 import dev.bikram.obtainx.data.normalizedGitHubToken
+import dev.bikram.obtainx.data.updateStatus
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -234,6 +236,153 @@ class SourceResolverTest {
         assertEquals("Bearer $token", api.header("Authorization"))
         SourceResolver.resolve(app("https://api.github.com/manual"), client, token)
         assertNull(calls.last().header("Authorization"))
+    }
+
+    private fun oneRelease(tag: String) = """
+        [{"tag_name":"$tag", "published_at":"2025-01-01T10:00:00Z", "assets":[
+          {"name":"reader-arm64-v8a.apk","browser_download_url":"https://cdn.example/release.apk"}]}]
+    """.trimIndent()
+
+    @Test
+    fun authenticatedRequestFollowsRenamedRepositoryRedirectWithTheSameBearer() {
+        val calls = mutableListOf<Request>()
+        val client = offline { req ->
+            calls += req
+            when (req.url.encodedPath) {
+                "/repos/example/Reader/releases" -> req.reply("", 301,
+                    "Location" to "https://api.github.com/repositories/123/releases?per_page=50")
+                "/repositories/123/releases" -> req.reply(oneRelease("v2.0"))
+                else -> throw AssertionError("Unexpected endpoint ${req.url}")
+            }
+        }
+        val result = SourceResolver.resolve(github, client, token)
+        assertEquals("v2.0", result.version)
+        assertEquals("https://cdn.example/release.apk", result.apkUrl)
+        assertEquals(listOf(
+            "https://api.github.com/repos/example/Reader/releases?per_page=50",
+            "https://api.github.com/repositories/123/releases?per_page=50",
+        ), calls.map { it.url.toString() })
+        calls.forEach { call ->
+            assertEquals("Bearer $token", call.header("Authorization"))
+            assertEquals(HttpClient.GITHUB_ACCEPT, call.header("Accept"))
+            assertEquals(HttpClient.USER_AGENT, call.header("User-Agent"))
+            assertEquals("GET", call.method)
+        }
+    }
+
+    @Test
+    fun authenticatedRequestResolvesRelativeLocationAndFollows308() {
+        val calls = mutableListOf<Request>()
+        val client = offline { req ->
+            calls += req
+            when (req.url.encodedPath) {
+                "/repos/example/Reader/releases" -> req.reply("", 308,
+                    "Location" to "/repositories/123/releases?per_page=50")
+                "/repositories/123/releases" -> req.reply(oneRelease("v2.1"))
+                else -> throw AssertionError("Unexpected endpoint ${req.url}")
+            }
+        }
+        val result = SourceResolver.resolve(github, client, token)
+        assertEquals("v2.1", result.version)
+        assertEquals(2, calls.size)
+        assertEquals("https://api.github.com/repositories/123/releases?per_page=50", calls[1].url.toString())
+        calls.forEach { assertEquals("Bearer $token", it.header("Authorization")) }
+    }
+
+    @Test
+    fun authenticatedRequestRefusesUnsafeRedirectTargetsWithoutSendingTheToken() {
+        val targets = listOf(
+            "https://other.example/releases",
+            "http://api.github.com/repositories/123/releases",
+            "https://api.github.com:8443/repositories/123/releases",
+            "https://api.github.com.evil.example/repositories/123/releases",
+            "https://api.github.com@evil.example/repositories/123/releases",
+            "https://user@api.github.com/repositories/123/releases",
+            "https://github.com/repositories/123/releases",
+            "https://objects.githubusercontent.com/repositories/123/releases",
+            "//evil.example/repositories/123/releases",
+            "https://evil.example/https://api.github.com/repositories/123/releases",
+        )
+        targets.forEach { location ->
+            val calls = mutableListOf<Request>()
+            val client = offline { req ->
+                calls += req
+                req.reply("", 301, "Location" to location)
+            }
+            val error = assertThrows(SourceException::class.java) { SourceResolver.resolve(github, client, token) }
+            assertEquals("only the first hop may be requested for $location", 1, calls.size)
+            assertEquals("Bearer $token", calls.single().header("Authorization"))
+            assertNull(error.cause)
+            assertFalse(error.toString().contains(token))
+        }
+    }
+
+    @Test
+    fun authenticatedRedirectsWithoutLocationOrBeyondTheHopLimitFailSafely() {
+        // A 301 without Location is reported as the existing request failure and not retried.
+        val noLocation = mutableListOf<Request>()
+        val missing = offline { req -> noLocation += req; req.reply("", 301) }
+        assertThrows(SourceException::class.java) { SourceResolver.resolve(github, missing, token) }
+        assertEquals(1, noLocation.size)
+        assertEquals("Bearer $token", noLocation.single().header("Authorization"))
+
+        // Endless redirects to fresh trusted URLs stop after MAX_GITHUB_API_REDIRECTS hops.
+        val chain = mutableListOf<Request>()
+        val endless = offline { req ->
+            chain += req
+            req.reply("", 301, "Location" to "https://api.github.com/repositories/${chain.size}/releases?per_page=50")
+        }
+        assertThrows(SourceException::class.java) { SourceResolver.resolve(github, endless, token) }
+        assertEquals(4, chain.size)
+        chain.forEach { assertEquals("Bearer $token", it.header("Authorization")) }
+
+        // A self loop is detected before the same URL is requested twice.
+        val selfLoopCalls = mutableListOf<Request>()
+        val selfLoop = offline { req ->
+            selfLoopCalls += req
+            req.reply("", 301, "Location" to req.url.toString())
+        }
+        assertThrows(SourceException::class.java) { SourceResolver.resolve(github, selfLoop, token) }
+        assertEquals(1, selfLoopCalls.size)
+
+        // An A -> B -> A cycle stops as soon as a URL repeats.
+        val cycleCalls = mutableListOf<Request>()
+        val cycle = offline { req ->
+            cycleCalls += req
+            val next = if (req.url.encodedPath.startsWith("/repositories/7/")) {
+                "https://api.github.com/repos/example/Reader/releases?per_page=50"
+            } else {
+                "https://api.github.com/repositories/7/releases?per_page=50"
+            }
+            req.reply("", 301, "Location" to next)
+        }
+        assertThrows(SourceException::class.java) { SourceResolver.resolve(github, cycle, token) }
+        assertEquals(2, cycleCalls.size)
+    }
+
+    @Test
+    fun stellarDownloadUrlDetectsGitHubAndResolvesBuildCodeTagWithoutFalseUpdate() {
+        val rawUrl = "https://github.com/roro2239/Stellar/releases/download/v1.1%28101000%29/stellar-v1.1-release.apk"
+        val stellarApp = app(rawUrl)
+        assertEquals(SourceType.GITHUB, stellarApp.sourceType)
+
+        val requested = mutableListOf<String>()
+        val release = SourceResolver.resolve(stellarApp, offline { req ->
+            requested += req.url.toString()
+            req.reply(
+                """
+                [{"tag_name":"v1.1(101000)", "published_at":"2025-12-01T10:00:00Z", "assets":[
+                  {"name":"stellar-v1.1-release.apk","browser_download_url":"$rawUrl"}]}]
+                """.trimIndent(),
+            )
+        })
+        assertEquals(listOf("https://api.github.com/repos/roro2239/Stellar/releases?per_page=50"), requested)
+        assertEquals("v1.1(101000)", release.version)
+        assertEquals(rawUrl, release.apkUrl)
+
+        val tracked = stellarApp.copy(packageName = "roro.stellar.manager", latestVersion = release.version)
+        assertEquals(UpdateStatus.UP_TO_DATE, tracked.updateStatus("1.1"))
+        assertEquals(UpdateStatus.UPDATE_AVAILABLE, tracked.updateStatus("1.0.19"))
     }
 
     @Test

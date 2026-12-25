@@ -45,4 +45,25 @@ class VersionCompareTest {
         assertTrue(VersionCompare.compare("1.0", null) > 0)
         assertEquals(0, VersionCompare.compare(null, null))
     }
+
+    @Test
+    fun parenthesizedNumericBuildCodeIsMetadataNotAVersionSegment() {
+        // Stellar publishes tags like "v1.1(101000)" while the installed versionName is "1.1".
+        assertEquals(0, VersionCompare.compare("v1.1(101000)", "1.1"))
+        assertFalse(VersionCompare.isNewer("v1.1(101000)", "1.1"))
+        assertEquals(0, VersionCompare.compare("v1.1(101000)", "1.1.0"))
+        assertEquals(0, VersionCompare.compare("v1.1 (101000)", "1.1"))
+        assertEquals(0, VersionCompare.compare("v1.1(101001)", "v1.1(101000)"))
+        assertTrue(VersionCompare.compare("v1.1(101000)", "1.0.19(100190)") > 0)
+        assertFalse(VersionCompare.isNewer("v1.0.19(100190)", "1.1"))
+        assertTrue(VersionCompare.isNewer("v1.1(101000)", "1.0.19"))
+        assertEquals(0, VersionCompare.compare("  v1.1(101000)  ", "1.1"))
+        // Only pure numeric build codes are ignored; other parenthesized text keeps its meaning.
+        assertTrue(VersionCompare.compare("1.0.0(beta)", "1.0.0") < 0)
+        assertFalse(VersionCompare.isNewer("1.0.0(beta)", "1.0.0"))
+        // Only a trailing suffix is stripped: middle, prefix, or standalone codes stay intact.
+        assertTrue(VersionCompare.compare("1.1(2).3", "1.1.3") != 0)
+        assertTrue(VersionCompare.compare("(101000)1.1", "1.1") != 0)
+        assertTrue(VersionCompare.compare("(101000)", "(102000)") != 0)
+    }
 }
