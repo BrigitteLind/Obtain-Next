@@ -1,3 +1,5 @@
+import org.gradle.api.GradleException
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -16,6 +18,9 @@ android {
         applicationId = "dev.bikram.obtainnext"
         minSdk = 26
         targetSdk = 37
+        // Debug 的固定版本，也是 v4 发布线的下限（与 scripts/release-version.sh 的
+        // BASELINE_SEQ 对应）。Release 不使用这两个固定值，而是在构建时由标签账本分配，
+        // 见下方 androidComponents 与 docs/RELEASE.md。
         versionCode = 30001
         versionName = "v4"
         ndk {
@@ -58,6 +63,77 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+// --- Release 自动版本 --------------------------------------------------------------------
+// 只有 release variant 的产物元数据会被替换为 scripts/release-version.sh 分配的值。
+// Provider 由 AGP 在 release 任务真正执行、读取产物版本时才求值（配置期/`assembleDebug`
+// 不会触发分配）；同一 Gradle 调用内缓存结果，保证 versionName 与 versionCode 来自同一次
+// 分配。未设置 OBTAINX_RELEASE_TAG 时会新分配一个只增不复用的 Git 标签；build-release.sh
+// 会预先分配并通过该环境变量传入，Gradle 只解析、不再二次分配。详见 docs/RELEASE.md。
+val releaseVersionScript = rootProject.file("scripts/release-version.sh")
+val releaseVersionOverride: String? = providers.environmentVariable("OBTAINX_RELEASE_TAG").orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+val releaseVersionLock = Any()
+var releaseVersionCache: Pair<String, Int>? = null
+
+fun runReleaseVersionScript(vararg args: String): String {
+    if (!releaseVersionScript.isFile) {
+        throw GradleException("找不到 Release 版本分配脚本：${releaseVersionScript.absolutePath}")
+    }
+    val command = listOf("bash", releaseVersionScript.absolutePath) + args
+    val process = ProcessBuilder(command)
+        .directory(releaseVersionScript.parentFile.parentFile)
+        .redirectErrorStream(true)
+        .start()
+    val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+    val exitCode = process.waitFor()
+    if (exitCode != 0) {
+        throw GradleException(
+            "Release 版本分配失败（scripts/release-version.sh ${args.joinToString(" ")}，exit=$exitCode）：\n$output".trimEnd()
+        )
+    }
+    return output
+}
+
+fun resolveReleaseVersion(): Pair<String, Int> {
+    synchronized(releaseVersionLock) {
+        releaseVersionCache?.let { return it }
+        val args = if (releaseVersionOverride != null) {
+            arrayOf("resolve", "--tag", releaseVersionOverride)
+        } else {
+            arrayOf("allocate", "--trigger", "gradle")
+        }
+        val output = runReleaseVersionScript(*args)
+        val metadata = output.lineSequence()
+            .mapNotNull { line ->
+                val separator = line.indexOf('=')
+                if (separator > 0) line.substring(0, separator) to line.substring(separator + 1) else null
+            }
+            .toMap()
+        val versionName = metadata["versionName"]
+        val versionCode = metadata["versionCode"]?.toIntOrNull()
+        if (versionName.isNullOrBlank() || versionCode == null || versionCode <= 0) {
+            throw GradleException("scripts/release-version.sh 输出缺少有效的 versionName/versionCode：\n$output")
+        }
+        val resolved = versionName to versionCode
+        releaseVersionCache = resolved
+        return resolved
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        if (variant.buildType == "release") {
+            val allocatedName = provider { resolveReleaseVersion().first }
+            val allocatedCode = provider { resolveReleaseVersion().second }
+            variant.outputs.forEach { output ->
+                output.versionName.set(allocatedName)
+                output.versionCode.set(allocatedCode)
+            }
         }
     }
 }

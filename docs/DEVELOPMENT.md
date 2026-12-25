@@ -1,6 +1,7 @@
 # Obtain-Next 开发文档
 
 > **Obtain-Next 重构（2026-12-24）**：项目更名为 Obtain-Next（`rootProject.name`、应用名、主题样式 `Theme.ObtainNext`、备份文件名 `obtain-next-backup-*.json`、HTTP User-Agent `Obtain-Next/v4`）；应用包名从 `dev.bikram.obtainx` 改为 `dev.bikram.obtainnext`，可与上游 ObtainX 并存。包名变化后 Android 按独立应用安装，原应用数据不会自动迁移；本应用仍使用 SharedPreferences `obtainx_store` 并兼容旧备份（新备份写入 `obtainNext` 段并保留 Obtainium 兼容段，仍可读取旧 `obtainxMiuix` 段）。本次修复本地未安装应用把字面量 `null` 或备份中的陈旧 `installedVersion` 当作已安装版本并误报更新的问题：状态只信任实时 `PackageManager` 查询结果；`Settings` 删除 `sortMode` 并新增外观字段 `wideScreenBottomBar`、`showUpdateBadge`、`topBarBlur`、`topBarExpandable`、`cardCompact`；主页移除排序入口，固定顺序为「置顶 → 有更新 → 已安装 → 未安装」，组内按名称（不区分大小写）排序。下文 v3 及更早段落为历史记录，与本节冲突处以本节为准。
+> **Release 自动版本（2026-12-26，自 `v4.2` 起）**：每次 `:app:assembleRelease`（直接 Gradle 或 `scripts/build-release.sh`）都会先通过 `scripts/release-version.sh` 在 Git 标签账本 `v4.<N>` 上分配新版本：`versionName = v4.<N>`、`versionCode = 30000+N`，不再手改 `app/build.gradle.kts`。Debug 固定为 `v4` / `30001` 且不触发分配。标签只追加；本地分配后失败仍保留本地标签（当前克隆内占用该编号），但**仅当标签成功推送到共享远端后，编号才保证永久消耗**，`git push` 失败（远端未创建标签）时没有此保证、可重新分配。同一已持久化标签重跑（`OBTAINX_RELEASE_TAG=v4.<N>` 或 CI Re-run）得到同一版本。CI 为 `.github/workflows/release.yml`。详见 **§0.8** 与 [RELEASE.md](RELEASE.md)「Release 自动版本」。
 
 > **历史 v3 基线（2026-12-24）**：更名前的 `v3`（versionCode 30000）去除 Monet 调色及分类/文件夹分组，增加安装方式四选一和五种排序。五种排序已由上方固定顺序取代。发布前核对见 [RELEASE.md](RELEASE.md)。
 
@@ -168,6 +169,25 @@
 | `app/build.gradle.kts` | 修改 | 版本 30000 / `v3`；新增 `dev.rikka.shizuku:api:13.1.5`、`dev.rikka.shizuku:provider:13.1.5` |
 | 测试 | 新增/修改 | `AppSortingTest` 10、`InstallMethodsTest` 17、`ThemeSettingsTest` 6；`BackupCodecTest` 7、`InstallQueueTest` 8、`RootInstallerTest` 5 等更新，合计 79 |
 | 文档 | 修改 | `VERSION.md`、`docs/RELEASE.md`、本文档 §0.7 与相关章节同步到 v3 |
+
+---
+
+### 0.8 Release 自动版本（2026-12-26，v4.2 起）
+
+> 完整策略、并发与重试步骤、CI 触发方式见 [RELEASE.md](RELEASE.md)「Release 自动版本」；版本列表见 [VERSION.md](../VERSION.md)。本节记录开发侧要点。
+
+- **问题**：`app/build.gradle.kts` 的 `defaultConfig` 固定写 `versionCode = 30001`、`versionName = "v4"`，`v4` 与 `v4.1` 两个标签都用了 30001；只跑 `:app:assembleRelease` 会得到与已发布包相同的 versionCode（无法覆盖安装或造成更新比较异常）。手工改常量再提交又有冲突与忘改风险。
+- **版本真源**：Git 标签 `v4.<N>`（annotated tag，N≥1）。`versionName = "v4.<N>"`，`versionCode = 30000 + N`。遗留 `v4` / `v4.1` 只占基线序号 1（30001），所以第一个自动分配是 `v4.2` / `30002`，永远高于已发布基线。非 `v4.<N>` 的标签（`v2.37.0-miuix-23701`、`v3` 等）不参与；遗留 `v4` 不能被 `resolve`。
+- **唯一入口**：`scripts/release-version.sh`（`allocate [--trigger <name>]`、`resolve --tag <v4.N>`），stdout 输出 `versionName=`、`versionCode=`、`versionTag=`。
+  - `allocate`：先尽力 `git fetch --tags origin` 同步远端标签（`OBTAINX_RELEASE_SKIP_FETCH=1`、无 origin、fetch 失败都只在 stderr 警告）；取本地最大序号 +1（至少 2），用 `git -c user.name=... tag -a v4.<N> -m ... HEAD` **原子创建**。若 `refs/tags/v4.<N>` 已存在（并发进程/其它克隆刚创建）则顺延尝试下一个；遇到 Git 引用锁则短暂重试同一序号（最多 40 次）；绝不覆盖、删除或复用已有标签。标签消息为 `Obtain-Next release allocation` 并记录 `versionName=`、`versionCode=`、`versionTag=`、`trigger=`（`gradle`、`build-release.sh` 或 `github-actions:<run_id>`）。**从不推送**。
+  - `resolve --tag v4.<N>`：只解析已存在的标签（缺失时再尝试 fetch 一次），不分配、不改任何引用；非法名（含旧 `v4`）直接报错。
+- **Gradle（`app/build.gradle.kts`）**：`defaultConfig` 保留 30001 / `v4` 给 Debug 与 JVM 单测用；`androidComponents.onVariants` 只对 `variant.buildType == "release"` 用 `variant.outputs.forEach { output.versionName.set(provider { ... }); output.versionCode.set(provider { ... }) }`。provider 在 AGP 实际打包、读取产物版本时（晚于配置阶段）求值：环境变量 `OBTAINX_RELEASE_TAG` 非空则 `resolve --tag`，否则 `allocate --trigger gradle`。同一 Gradle 调用内结果缓存在同一 Pair，保证名称与 code 来自同一次分配；脚本失败或输出非法会抛 `GradleException`，不回退到固定版本。Debug 不读这些 provider，始终 `v4` / `30001`，不产生标签。
+- **发布脚本（`scripts/build-release.sh`）**：在注入签名变量之后、Gradle 之前分配（`OBTAINX_RELEASE_TAG` 非空时解析）并导出 `OBTAINX_RELEASE_TAG`；构建后读 `app/build/outputs/apk/release/output-metadata.json` 核对 `versionName` / `versionCode` 与分配值一致，再复制 `../Obtain-Next-v4.<N>-arm64-v8a-release.apk` 并打印 SHA-256。分配发生在测试/编译/签名之前；本地任一步失败不会删除标签，同一克隆内该编号已被占用（重试跳号正常），但尚未共享，只有成功推送到共享远端后才保证永久消耗。
+- **失败重试**：重跑同一标签用 `OBTAINX_RELEASE_TAG=v4.<N> ./scripts/build-release.sh`（或直接带该变量 `./gradlew :app:assembleRelease`），不再分配；不带变量再跑会得到下一个编号。CI 空 `tag` dispatch 若在 `git push` 标签失败时会在测试/构建前退出（无 APK/artifact），标签随临时 runner 销毁，不保证消耗，下次 dispatch 可能重新分配同一编号，重新 dispatch 即可。标签成功推送到共享远端后编号才永久消耗，之后 CI 重跑同一 tag 即同一版本。已发布版本永不复用 versionCode。
+- **CI（`.github/workflows/release.yml`）**：`push` 标签 `v4.*` 时 `resolve` → 测试 + `:app:assembleRelease` → 核对 `output-metadata.json` → 上传 artifact `obtain-next-release-v4.<N>`（APK + `output-metadata.json`）；`workflow_dispatch` 且 `tag` 留空时在 CI 上 `allocate --trigger github-actions:<run_id>` 并**非强制** `git push origin refs/tags/v4.<N>`（只有推送成功、远端已持久化该标签才继续构建；推送失败则 job 立即失败退出，不构建不上传，编号不保证消耗），填 `tag` 时只 `resolve`。`concurrency: group: obtain-next-release`、`cancel-in-progress: false` 串行化全部 Release 运行；`GITHUB_TOKEN`（`permissions: contents: write`）推送的标签不会递归再次触发 workflow。workflow 用 `fetch-depth: 0` 检出全部标签，不接触签名密钥，无签名环境时产物为未签名包。**未在 GitHub Actions 实跑**（本机离线），步骤命令与本地验证等价。
+- **对齐与发布**：本地构建只创建标签，不推送、不改文档、不提交。验收通过后 `git push origin v4.<N>` 即发布并触发 CI；GitHub Release 使用同一 tag 与校验过版本元数据的 APK；随后手工更新 `VERSION.md`、`docs/RELEASE.md` 记录。离线或陈旧克隆发生同名标签冲突时不得 `--force` 推送，`git fetch --tags origin` 后换下一个编号（步骤见 RELEASE.md）。
+- **仍需手改的内容**：自动版本只管 `versionName` / `versionCode`。若要对齐新的上游功能版本，仍需按需手工修改 `HttpClient.USER_AGENT`、关于页/Settings 展示文案等；若版本线/编号规则要升级（例如 `v5`），需改 `scripts/release-version.sh` 的 `TAG_PREFIX` / `CODE_BASE` / `BASELINE_SEQ` 并同步文档、CI 触发模式及 §7.1 矩阵。
+- **验证（2026-12-26，本地 `--offline`）**：`:app:assembleDebug` → 元数据 30001 / `v4`，不新增标签；第一次 `:app:assembleRelease` → 分配 `v4.2`，元数据与 `aapt2 dump badging` 均为 30002 / `v4.2`；第二次 → `v4.3` / 30003；`OBTAINX_RELEASE_TAG=v4.2` → 回到 30002 / `v4.2` 且不新增标签；文档更新后的 `:app:assembleRelease` → 分配 `v4.4` / 30004（元数据与 badging 一致）；评审修订后复核 `:app:assembleRelease` → 分配 `v4.5` / 30005（`output-metadata.json` 一致），`:app:assembleDebug` 仍为 30001 / `v4` 且不新增标签；临时克隆 8 路并发 `allocate` → `v4.2`–`v4.9` 八个互异编号全部成功。本仓库现有本地标签 `v4.2`、`v4.3`、`v4.4`、`v4.5` 为本次验证创建并占用（仅本地标签，未推送到共享远端），不是已发布版本。
 
 ---
 
@@ -775,7 +795,7 @@ ObtainXViewModel.onInstallEvent
 | compileSdk / buildTools | 37.2 / 37.0.0 | `app/build.gradle.kts` |
 | targetSdk / minSdk | 37 / 26 | 同上 |
 | Java 源/目标兼容 | 17 | `compileOptions` |
-| versionCode / versionName | 30000 / `v3` | `defaultConfig` |
+| versionCode / versionName | Debug：30001 / `v4`（固定）；Release：`30000+N` / `v4.<N>`（N 取自标签账本 `v4.<N>`，自 v4.2 起每次 Release 构建自动分配，见 §0.8） | Debug 与地板：`defaultConfig`；Release：`androidComponents.onVariants` 的 provider + `scripts/release-version.sh` |
 | ABI 过滤 | `arm64-v8a`（`ndk.abiFilters`；工程无 C/C++/NDK 源码，aapt2 产物 `native-code` 仍报告 `arm64-v8a`） | 同上 |
 | 构建用 JDK | JDK 21（AGP 9.5 工具链要求；本机 `tools/jdk-21.0.13.1+2`） | 本机环境 `[已验证]` |
 
@@ -783,6 +803,7 @@ ObtainXViewModel.onInstallEvent
 
 - `plugins { id("com.android.application"); id("org.jetbrains.kotlin.plugin.compose") }`。
 - `buildTypes.release`：`isMinifyEnabled = false`；正式签名只从环境变量注入。无签名配置时生成未签名包，不回退到 Debug 签名。
+- Release 版本自动分配（§0.8）：`androidComponents.onVariants` 只对 release variant 设置 `output.versionName` / `output.versionCode` provider；未设 `OBTAINX_RELEASE_TAG` 时调用 `scripts/release-version.sh allocate --trigger gradle`，设了则 `resolve --tag`。`defaultConfig` 中的 `30001` / `v4` 只服务 Debug（与单测），不要为发布手工递增。
 - `buildFeatures { compose = true }`；`packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"`。
 - 无 flavor、无 `buildConfigField`、无 `resConfigs`、无 `ndk {}` 原生构建。
 
@@ -823,13 +844,14 @@ export ANDROID_HOME=$HOME/Documents/workbuddy/tools/sdk
 # 在 Obtain-Next 仓库根目录执行
 GRADLE=$HOME/Documents/workbuddy/tools/gradle-9.9.4/bin/gradle
 
-$GRADLE :app:assembleDebug      # Debug APK → app/build/outputs/apk/debug/app-debug.apk
-$GRADLE :app:assembleRelease    # Release APK → app/build/outputs/apk/release/app-release.apk
-$GRADLE :app:testDebugUnitTest  # JVM 单元测试（报告：app/build/reports/tests/testDebugUnitTest/）
+$GRADLE :app:assembleDebug      # Debug APK → app/build/outputs/apk/debug/app-debug.apk（固定 versionName=v4 / versionCode=30001，不分配标签）
+$GRADLE :app:assembleRelease    # Release APK：先分配/解析版本并打标签 v4.N → app/build/outputs/apk/release/app-release.apk（未签名时为 app-release-unsigned.apk）
+$GRADLE :app:testDebugUnitTest  # JVM 单元测试（报告：app/build/reports/tests/testDebugUnitTest/）；单测不分配版本
 ```
 
-- Wrapper 方式：`./gradlew :app:assembleRelease`（首次会从 `mirrors.cloud.tencent.com` 下载 Gradle 9.9.4；若网络可达 `services.gradle.org` 可改回官方地址）`[未验证]`：Wrapper 仅生成了文件，**未实际用 `./gradlew` 跑过完整构建**（本机构建一直使用 `tools/gradle-9.9.4/bin/gradle`）。
-- 使用 `./gradlew :app:testDebugUnitTest`；完整验证记录见 RELEASE.md。
+- Release 版本不要在命令行手改：`./gradlew :app:assembleRelease` 未设 `OBTAINX_RELEASE_TAG` 时会自动调用 `scripts/release-version.sh allocate` 创建下一个 `v4.<N>` 标签；设置 `OBTAINX_RELEASE_TAG=v4.<N>` 则只 `resolve` 该已有标签（重跑/复现，不再分配）。也可以用 `./scripts/build-release.sh`（签名变量就绪时）一步完成分配 → 单测 → Release → 元数据核对 → 复制交付名并打印 SHA-256。规则与重试见 §0.8、[RELEASE.md](RELEASE.md)「Release 自动版本」。
+- Wrapper 方式：`./gradlew :app:assembleDebug --offline`、`./gradlew :app:assembleRelease --offline`、`./gradlew :app:testDebugUnitTest --offline` `[已验证]`（2026-12-26，JDK 21 + SDK 37.2 / Build Tools 37.0.0；Wrapper 9.9.4 已实际完成离线 Debug/Release 构建）。无网络首次仍会从 `mirrors.cloud.tencent.com` 下载 Gradle 9.9.4；若网络可达 `services.gradle.org` 可改回官方地址。
+- 2026-12-26 离线验证：`:app:assembleDebug` 产物元数据 `v4` / 30001 且无新标签；`./gradlew :app:assembleRelease --offline` 依次自动得到 `v4.2` / 30002、`v4.3` / 30003、`v4.4` / 30004（`aapt2 dump badging` 一致）；`OBTAINX_RELEASE_TAG=v4.2` 再构建回到 `v4.2` / 30002 且不新增标签。完整验证记录见 [RELEASE.md](RELEASE.md)「本地验证记录（2026-12-26）」。
 
 ### 7.6 构建注意事项（踩坑记录）
 
@@ -842,11 +864,13 @@ $GRADLE :app:testDebugUnitTest  # JVM 单元测试（报告：app/build/reports/
 7. **下载环境**：本机访问 GitHub 的 release 附件域名与 services.gradle.org 不稳定/失败，JDK 走清华 Adoptium 镜像、Gradle 走腾讯镜像；升级依赖时若下载失败优先换镜像或重试。
 8. **`build.gradle.kts` 中 `Properties()`**：脚本顶部需 `import java.util.Properties`，不能写 `java.util.Properties()`（`java` 在 Gradle Kotlin DSL 中解析为 `JavaPluginExtension`）。
 9. **签名路径**：`storeFile` 必须用 `rootProject.file(...)`，`file(...)` 会相对 `app/` 解析导致找不到 keystore（已修复并验证）。
+10. **Release 版本与标签账本**：`versionName`/`versionCode` 在 Release 打包时由 provider 求值，分配发生在测试/编译/签名之前；测试或构建失败仍会留下当前克隆中的 `v4.<N>` 标签（本克隆内已占用，重试跳号正常），但只有标签成功推送到共享远端后编号才保证永久消耗；`git push` 失败（远端未创建）时没有此保证，可重新分配。不要手改 `defaultConfig` 的 30001 / `v4`（Debug 依赖它），不要删除/移动已推送的标签，也不要 `--force` 推送同名标签；离线时 `allocate` 只看到本地标签，跨克隆协作前先 `git fetch --tags origin`（或 `git push origin v4.<N>` 发布）。
 
 ### 7.7 构建产物与校验
 
 - Debug：`app/build/outputs/apk/debug/app-debug.apk`（约 13 MB，debug 签名）。
-- Release：`app/build/outputs/apk/release/app-release.apk`（约 9.4 MB，release 签名，未混淆）。
+- Release：`app/build/outputs/apk/release/app-release.apk`（约 9.4 MB，release 签名，未混淆）；未配置签名环境变量时为 `app-release-unsigned.apk`（本地 `--offline` 自动版本验证即未签名产物）。
+- 版本元数据：`app/build/outputs/apk/debug/output-metadata.json` 应为 `versionCode=30001` / `versionName=v4`；`app/build/outputs/apk/release/output-metadata.json` 应等于本次分配（或 `OBTAINX_RELEASE_TAG` 解析）的 `versionName` / `versionCode`。可用 `bash scripts/release-version.sh resolve --tag v4.<N>` 反查标签对应的期望值。
 - 校验命令：
 
 ```bash
@@ -1015,18 +1039,17 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 - v3 主页：排序对话框五种模式切换与持久化、置顶始终最前、旧 `pinned_first` 迁移、无分类 UI；主题切换（跟随系统/浅色/深色）与旧值迁移。
 - v3 升级覆盖：从 23700 基线数据目录升级后旧偏好与旧备份回导（含 `category`/`categories`/`paletteStyle`/`keyColorIndex`/`rootInstall`）。
 - 撤销/删除后的列表回退（删除当前详情应用自动返回列表由代码保证，未单独截图验证）。
-- `./gradlew` 完整构建（仅用本地 Gradle 二进制验证）。
 - 导入本应用自己的 `obtainxMiuix` 完整格式的恢复路径（只验证了 Obtainium 兼容格式的导入；导出文件结构核对过，但未回导；v3 的 `BackupCodecTest` 仅在 JVM 层覆盖往返与旧键忽略）。
 
 ### 10.4 发布步骤（Checklist）
 
-1. 修改 `app/build.gradle.kts` 的 `versionCode`（递增）与 `versionName`（若对齐新上游版本，同步改 `HttpClient.USER_AGENT`、Settings 关于文案、`strings.xml` 无需改）。
+1. **不要手改** `versionCode` / `versionName`（`defaultConfig` 的 `30001` / `v4` 仅服务 Debug）；若对齐新上游功能版本，只改需要的 `HttpClient.USER_AGENT`、关于页/Settings 文案等，`strings.xml` 无需改。新标签 `v4.<N>` 由下一步自动分配。
 2. 在受控环境注入签名配置并确认使用原正式证书。不要将密钥库放入工作树。
-3. 运行 `$GRADLE :app:testDebugUnitTest` 与 `$GRADLE :app:assembleRelease`。
-4. 按 §7.7 用 `apksigner`、`aapt2` 校验签名与 `native-code`，记录 SHA-256。
-5. 将 `app/build/outputs/apk/release/app-release.apk` 复制为交付名（如 `Obtain-Next-v3-arm64-v8a-release.apk`）。
+3. 运行 `OBTAINX_RELEASE_SKIP_FETCH=0 ./scripts/build-release.sh`（或先 `./gradlew :app:testDebugUnitTest` 后 `./gradlew :app:assembleRelease`）：脚本在测试/构建**之前**创建并占用本地下一个 `v4.<N>` 标签（尚未推送，不构成共享远端的永久消耗），导出 `OBTAINX_RELEASE_TAG`，构建后自动核对 `output-metadata.json`、复制为 `../Obtain-Next-v4.<N>-arm64-v8a-release.apk` 并打印 SHA-256。若本步失败：本地标签仍在，修复后重跑会得到下一个编号；需复现同一未发布编号时用 `OBTAINX_RELEASE_TAG=v4.<N> ./scripts/build-release.sh`。只有第 7 步成功推送该标签后，编号才保证永久消耗。
+4. 按 §7.7 用 `apksigner`、`aapt2` 校验签名、`native-code` 与版本（`versionName='v4.<N>' versionCode='30000+N'`），记录 SHA-256；核对 `app/build/outputs/apk/release/output-metadata.json` 与 `bash scripts/release-version.sh resolve --tag v4.<N>` 一致。
+5. 将 `app/build/outputs/apk/release/app-release.apk`（或脚本已复制的 `../Obtain-Next-v4.<N>-arm64-v8a-release.apk`）作为交付名；未经签名时产物为 `app-release-unsigned.apk`，不得作为正式包发布。
 6. 至少在一台 arm64 真机上完成冒烟：安装、添加 GitHub 应用、下载并安装一个 APK（默认系统安装器；条件允许时覆盖 Shizuku、第三方安装器、Root 三条路径）、切换主题、验证置顶及固定排序、导出/导入备份，确认旧备份不会让未安装应用误报更新。
-7. 打 Git tag 并保留构建环境版本信息（Gradle/AGP/Kotlin/miuix 版本矩阵）。
+7. 验收通过后 `git push origin v4.<N>` 发布该**已有**标签（不要另打 tag、不要移动/删除/强制推送标签）；推送会触发 `.github/workflows/release.yml` 复现构建并上传 artifact。GitHub Release 使用同一 `v4.<N>` tag 与校验过版本的 APK；随后手工更新 `VERSION.md` 与 `docs/RELEASE.md` 的对应记录，并保留构建环境版本信息（Gradle/AGP/Kotlin/miuix 版本矩阵）。CI 与构建不会自动提交文档或创建 GitHub Release。
 
 ### 10.5 升级与签名注意事项
 

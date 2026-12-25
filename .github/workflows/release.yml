@@ -1,0 +1,130 @@
+name: Release
+
+# 发布标签是版本的唯一账本（见 docs/RELEASE.md「Release 自动版本」）：
+#   - push v4.*：构建并校验该标签对应的版本，绝不改成别的编号；重跑同一标签结果一致。
+#   - workflow_dispatch 留空 tag：先在 CI 分配下一个 v4.N 并推送标签，推送成功后再构建同一编号；
+#     推送失败则不构建、不上传，编号不被保证消耗，下次 dispatch 可能重新分配同一编号。
+#   - workflow_dispatch 指定 tag：复现该已分配标签，不分配、不修改任何标签。
+on:
+  push:
+    tags:
+      - 'v4.*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '已分配的 v4.N 标签；留空则在 CI 分配下一个版本并推送该标签'
+        required: false
+        default: ''
+        type: string
+
+# 仅用于 workflow_dispatch 分配版本时推送新标签（非强制）。构建本身只需要读权限。
+permissions:
+  contents: write
+
+# 串行化所有 Release 运行：同一时刻只有一次分配/构建，避免并发任务抢同一编号。
+# 不取消进行中的运行；重复任务（重跑）解析同一标签，不消耗新编号。
+concurrency:
+  group: obtain-next-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Test and build release
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GRADLE_OPTS: '-Dorg.gradle.daemon=false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+
+      - name: Allocate or resolve release version
+        id: version
+        shell: bash
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_EVENT_NAME}" == "push" ]]; then
+            # 标签由本地构建或 workflow_dispatch 分配；这里只解析，不分配新编号。
+            tag="${GITHUB_REF_NAME}"
+            meta="$(bash scripts/release-version.sh resolve --tag "$tag")"
+          elif [[ -n "${INPUT_TAG:-}" ]]; then
+            tag="${INPUT_TAG}"
+            meta="$(bash scripts/release-version.sh resolve --tag "$tag")"
+          else
+            # 先在 runner 的本地仓库分配：create 即占用本克隆的编号，但尚未进入共享远端账本，不保证永久消耗。
+            meta="$(bash scripts/release-version.sh allocate --trigger "github-actions:${GITHUB_RUN_ID}")"
+            tag="$(printf '%s\n' "$meta" | sed -n 's/^versionTag=//p')"
+            git config user.name "obtain-next-release[bot]"
+            git config user.email "obtain-next-release[bot]@users.noreply.github.com"
+            # 非强制推送：若同名标签已被并发任务占用，这里失败退出，绝不覆盖已发布标签。
+            # set -euo pipefail 保证 push 失败时本 step 立即失败退出，不继续测试/构建、不产出 APK；
+            # 此时远端未创建该标签，临时 runner 的本地标签随 runner 销毁，编号可重新分配。
+            # 只有 push 成功（远端正向持久化该标签）后，编号才保证永久消耗，后续失败也不会释放它。
+            git push origin "refs/tags/${tag}"
+          fi
+          version_name="$(printf '%s\n' "$meta" | sed -n 's/^versionName=//p')"
+          version_code="$(printf '%s\n' "$meta" | sed -n 's/^versionCode=//p')"
+          if [[ -z "$version_name" || -z "$version_code" || -z "$tag" ]]; then
+            echo "无法解析 Release 版本元数据: $meta" >&2
+            exit 1
+          fi
+          {
+            echo "tag=$tag"
+            echo "versionName=$version_name"
+            echo "versionCode=$version_code"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release ${version_name} (versionCode ${version_code})"
+            echo ""
+            echo "- 标签: \`${tag}\`"
+            echo "- 运行触发器: \`${GITHUB_EVENT_NAME}\` / \`${GITHUB_RUN_ID}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Test and build release
+        env:
+          OBTAINX_RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain --stacktrace
+
+      - name: Verify APK version metadata
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ steps.version.outputs.versionName }}
+          EXPECTED_CODE: ${{ steps.version.outputs.versionCode }}
+        run: |
+          set -euo pipefail
+          metadata="app/build/outputs/apk/release/output-metadata.json"
+          built_version="$(grep -oE '"versionName": "[^"]+"' "$metadata" | head -1 | cut -d'"' -f4)"
+          built_code="$(grep -oE '"versionCode": [0-9]+' "$metadata" | head -1 | grep -oE '[0-9]+$')"
+          echo "产物版本: ${built_version} / ${built_code}；期望版本: ${EXPECTED_VERSION} / ${EXPECTED_CODE}"
+          if [[ "$built_version" != "$EXPECTED_VERSION" || "$built_code" != "$EXPECTED_CODE" ]]; then
+            echo "产物版本与分配的 Release 版本不一致，已中止。" >&2
+            exit 1
+          fi
+
+      # 未配置 OBTAINX_* 签名变量时产物为 app-release-unsigned.apk；签名密钥始终由受控环境注入，
+      # 本 workflow 不接触密钥库或口令。详见 docs/RELEASE.md。
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: obtain-next-release-${{ steps.version.outputs.tag }}
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/output-metadata.json
+          if-no-files-found: error

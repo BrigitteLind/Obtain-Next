@@ -2,6 +2,120 @@
 
 > Obtain-Next v4 使用独立包名 `dev.bikram.obtainnext`，可与上游 ObtainX（`dev.bikram.obtainx`）并存。包名变化意味着 Android 将 v4 作为独立应用安装，旧应用数据不会自动迁移；跟踪列表可通过 JSON 备份导入。下方 v3 验证记录对应旧包名 `dev.bikram.obtainx`，仅作历史记录。
 
+
+---
+
+## Release 自动版本（v4 版本线，自 v4.2 起）
+
+> 本节描述**当前**行为。当前固定基线是 `v4` / `v4.1`（两者 versionCode 都是 `30001`）；`v4.2` 起每次 Release 构建自动分配下一个版本。下方「v3 更新状态」「v3 验证记录」「23701 构建状态」等段落是历史记录，其中手工递增版本号的做法已不再适用。
+
+### 版本来源与编号规则
+
+| 项 | 规则 |
+| --- | --- |
+| 版本真源 | 仓库 Git 标签 `v4.<N>`（annotated tag，`N` 为无前导零的正整数）。标签持久化在 `.git/refs/tags` 与远端 `origin`，**不写回任何源码文件、不自动提交、不改工作树** |
+| versionName | `v4.<N>`（例如标签 `v4.2` → `v4.2`） |
+| versionCode | `30000 + N`（例如 `v4.2` → `30002`） |
+| 地板 | 遗留标签 `v4` 与 `v4.1` 都只对应序号 1（`30001`），因此第一个自动分配是 `v4.2` / `30002`，永远高于已发布基线 |
+| 标签消息 | `Obtain-Next release allocation`，并记录 `versionName=`、`versionCode=`、`versionTag=`、`trigger=`（`gradle`、`build-release.sh` 或 `github-actions:<run_id>`） |
+| 其它标签 | `v2.37.0-miuix-23701`、`v3` 等不参与自动分配；`resolve` 只接受 `v4.<N>`（N≥1），遗留 `v4` 不能用于 CI/重跑解析 |
+
+`scripts/release-version.sh` 是分配/解析的唯一入口，stdout 逐行输出 `versionName=`、`versionCode=`、`versionTag=`：
+
+```bash
+bash scripts/release-version.sh allocate --trigger manual   # 分配下一个 v4.N，并原子创建本地标签
+bash scripts/release-version.sh resolve --tag v4.2          # 只解析已存在的 v4.2，不分配、不改标签
+```
+
+### 触发方式（谁在什么时候分配）
+
+1. **直接跑 Gradle Release**：`./gradlew :app:assembleRelease`。`app/build.gradle.kts` 通过 `androidComponents.onVariants` **只对 release variant** 设置 `output.versionName` / `output.versionCode` 的 provider。AGP 在实际打包、读取产物版本时才求值 provider，因此：
+   - 未设置 `OBTAINX_RELEASE_TAG`：调用 `scripts/release-version.sh allocate`，新标签在构建前创建，产物带上新版本。
+   - 设置了 `OBTAINX_RELEASE_TAG=v4.N`：调用 `resolve --tag v4.N`，复用已分配编号，**不再分配**（用于 CI、重跑、复现）。
+   - 同一 Gradle 调用内缓存结果，保证 `versionName` 与 `versionCode` 来自同一次分配；Gradle 在脚本失败或输出无效时直接失败，不会回退到固定版本。
+   - `:app:assembleDebug`、`:app:testDebugUnitTest` 等不读取 Release 版本 provider，**不触发分配**；Debug 始终是 `defaultConfig` 中的 `v4` / `30001`。
+2. **本地发布脚本**：`./scripts/build-release.sh`。先注入签名环境变量，再在运行 Gradle **之前**执行 `allocate --trigger build-release.sh`，把得到的 `versionTag` 导出为 `OBTAINX_RELEASE_TAG` 后运行 `:app:testDebugUnitTest :app:assembleRelease`；构建后核对 `app/build/outputs/apk/release/output-metadata.json` 的 `versionName`/`versionCode` 与分配值一致，才复制为 `../Obtain-Next-v4.<N>-arm64-v8a-release.apk` 并打印 SHA-256。测试或构建失败时脚本退出，但本地标签不会被删除：该编号在当前克隆内已被占用，只有标签成功推送到共享远端后才保证永久消耗。
+3. **CI**：`.github/workflows/release.yml`（GitHub Actions），详见下节。
+
+**分配时机与持久化**：版本在测试、编译、签名**之前**就已分配并写入 Git 标签（`git tag -a` 原子创建）。`allocate` 只写当前本地仓库（本地持久化）：本地测试/编译/签名失败不会回滚或删除该标签，在当前克隆内重试会得到更大的编号；但此时它尚未进入共享远端账本。`allocate` 先尽力 `git fetch --tags origin` 同步远端账本（离线、无 origin 或无权限时只在 stderr 警告并继续用本地标签）；它从不自动推送，推送由人（`git push origin v4.4`）或 CI workflow 完成。**只有推送成功、远端已持久化该标签后，编号才保证永久消耗。**
+
+### 并发与唯一性保障
+
+- **同一仓库多进程并发**：`git tag -a v4.N` 创建引用是原子的；失败者若检测到 `refs/tags/v4.N` 已存在，就顺延尝试 `v4.N+1`，绝不覆盖或复用。已在临时克隆中验证 8 个并发 `allocate` 得到 `v4.2`–`v4.9` 共 8 个互不相同的编号，全部成功。
+- **不同克隆/机器并发**：`allocate` 先 fetch `origin` 的标签；看到别人已推送的更高编号就不会再用。若离线或 fetch 失败导致本地算出了与远端同名但不同对象的标签，推送是**非强制**的，Git 会以 tag already exists 拒绝；此时不得 `--force` 推送。处理：确认远端那个 `v4.N` 已存在后，删除本地未发布的同名标签（`git tag -d v4.N`），`git fetch --tags origin` 后重新分配，会得到更大的编号。
+- **CI 并发**：workflow 使用 `concurrency: group: obtain-next-release`、`cancel-in-progress: false`，所有 Release 运行串行；分配后的标签通过 `git push origin refs/tags/v4.N` 非强制推送，撞名即失败，不覆盖。标签推送触发的运行只解析、不分配。空 `tag` 的 dispatch 在 `git push` 失败时该 step 立即失败退出，不继续测试/构建、不产出 APK；runner 的本地标签随临时 runner 销毁，远端没有记录，因此该编号**不保证消耗**，下次 dispatch 可能重新分配同一个 `v4.N`。`git push` 成功后编号才永久占用，之后本 run 的构建失败也不会释放它。
+- **重复任务 / 重跑**：对同一标签重跑，`resolve` 永远返回同一 `versionName`/`versionCode`，不会产生第二个编号，也不会降低已发布包的 code。新的独立构建（未指定标签）总会拿到比当前可见（本地与已 fetch）最大标签更大的编号。
+- **失败与编号消耗（以远端持久化为界）**：
+  - **本地分配后失败**：本地测试、编译、签名或上传失败不会删除当前克隆中的标签；在同一克隆再次 `allocate` 会跳过它取得更大编号（允许跳号）。这是本地账本的占用，不是共享远端的永久消耗。
+  - **标签已成功推送到共享远端后**：编号保证**永久消耗**。此后测试、编译、签名、上传失败或重跑都不会把该 `versionName`/`versionCode` 分配给不同内容，重跑同一标签仍复现同一版本。
+  - **推送失败（远端未创建该标签）**：没有永久消耗保证，可重新分配。典型场景是空 `tag` 的 CI dispatch 在 `git push`（网络/认证/权限/保护规则）失败：workflow 在测试和构建之前退出，没有 APK/artifact；标签只存在于会被销毁的临时 runner，下一次 dispatch 可能重新得到同一个 `v4.N`。排查后重新 dispatch（留空 `tag`）即可。若推送因远端**已存在**同名标签被拒，说明该编号已被远端占用，按表格“同名标签推送被拒”处理，绝不 `--force`。
+
+### 失败重试与发布标签对齐
+
+```bash
+# 正常本地发布：先分配新版本，再测试/构建/校验/复制；需要已配置 OBTAINX_* 签名变量
+./scripts/build-release.sh
+
+# 重跑某个已分配但未发布/未通过验证的版本：不再分配，产物与该标签对应
+OBTAINX_RELEASE_TAG=v4.4 ./scripts/build-release.sh
+OBTAINX_RELEASE_TAG=v4.4 ./gradlew :app:assembleRelease
+
+# 离线（不尝试 fetch origin 标签账本）——仅本地临时使用
+OBTAINX_RELEASE_SKIP_FETCH=1 ./scripts/build-release.sh
+
+# 验收通过后发布标签（同时触发 Release workflow）
+git push origin v4.4
+
+# 由标签反查版本（CI/人工核对）
+bash scripts/release-version.sh resolve --tag v4.4
+```
+
+| 情境 | 处理 |
+| --- | --- |
+| 本地分配后测试/编译/签名失败 | 本地标签仍在当前克隆，该克隆内已占用（重跑会得到下一个编号，跳号正常），但尚未共享、不保证永久消耗。修复后直接重跑 `./scripts/build-release.sh`；如想复现刚失败且**从未推送**的编号：`OBTAINX_RELEASE_TAG=v4.N ./scripts/build-release.sh`。该标签成功 `git push origin v4.N` 后才在共享远端永久占用。 |
+| CI 空 `tag` dispatch，分配后 `git push` 标签失败（远端未创建） | workflow 在测试/构建前失败退出，无 APK/artifact；runner 本地标签随 runner 销毁，编号不保证消耗，下次 dispatch 可能重新分配同一编号。排查网络/权限等原因后重新 dispatch（留空 `tag`）即可；不要假定该编号已被占用。 |
+| CI 测试/构建/校验/上传失败（标签已在远端：`push` 触发、指定 `tag`，或空 `tag` dispatch 已推送成功） | 标签已持久化，编号已消耗。直接 **Re-run jobs**：同一 tag、同一版本号，不分配新编号；也可 workflow_dispatch 填入该 `tag` 复现。需要发下一版时才用空白 `tag` 重新 dispatch，获得下一个编号。 |
+| 同名标签推送被拒（离线/陈旧克隆） | 绝不 `--force`。`git fetch --tags origin` 查看远端归属；删除本地未发布的同名标签后重新分配，或使用下一个编号；远端已发布标签不删除、不移动。 |
+| 已发布版本（包已分发） | 永不重用该 `versionCode` 重新打包发布；修复后用新标签的新编号发下一版。重签/重打同一标签只作验证，不作为新的公开版本。 |
+| 版本号与标签对齐检查 | 标签 `v4.N` ↔ `versionName = v4.N` ↔ `versionCode = 30000+N`。用 `resolve --tag v4.N` 或直接看该标签消息核对。 |
+
+### CI Release workflow（`.github/workflows/release.yml`）
+
+触发方式：
+
+| 触发 | 行为 |
+| --- | --- |
+| `push` 标签 `v4.*`（例如 `git push origin v4.4`） | `resolve` 该标签 → 测试 + `:app:assembleRelease` → 校验 `output-metadata.json` 与标签映射一致 → 上传 artifact `obtain-next-release-v4.N`（含 APK 与 `output-metadata.json`） |
+| `workflow_dispatch`，`tag` 留空 | 在 CI 上执行 `allocate --trigger github-actions:<run_id>`，创建标签后**非强制推送** `refs/tags/v4.N`；只有推送成功（远端已持久化该标签）才继续构建同一版本，推送失败则 job 失败退出、不构建不上传，编号不保证消耗。标签由 `GITHUB_TOKEN` 推送，不会递归再次触发 workflow |
+| `workflow_dispatch`，指定 `tag=v4.N` | 只 `resolve` 并构建该版本，不分配、不改标签；用于重跑/复现 |
+
+workflow 用 `fetch-depth: 0` 检出全部标签；`concurrency` 串行化所有 Release 运行；构建前不拉签名密钥。**本 workflow 在本机离线环境未实际在 GitHub Actions 上运行过**（无远端 Actions 执行权限）；其版本解析、构建与校验命令与下方本地验证等价。工作流产生的 APK 在没有配置 `OBTAINX_*` 签名环境变量时是未签名包（`app-release-unsigned.apk`）；正式签名仍按下文「构建与签名」在受控环境注入密钥库，CI 不接触密钥库或口令。签名后的正式包应使用**同一标签同一次分配**的版本号；签名不改变版本元数据。
+
+### 发布标签、产物与记录的对齐
+
+- Git 标签 `v4.N` 是唯一版本凭据；GitHub Release 的 tag 应使用该 `v4.N`，标题建议 `v4.N (versionCode 30000+N)`，附件使用该标签构建且校验过 `aapt2 dump badging`（`versionName='v4.N' versionCode='30000+N'`）的签名 APK。
+- 本地脚本产物名：`../Obtain-Next-v4.<N>-arm64-v8a-release.apk`；CI artifact 名：`obtain-next-release-v4.<N>`。
+- `VERSION.md` 与 `docs/RELEASE.md` 的版本记录由发布者在验收后手工更新，构建与 CI 不会自动提交文档（因此构建不要求写权限、不会产生版本提交或合并冲突）。
+- 验收/发布顺序：分配并本地构建 → 校验签名与版本元数据 → 真机冒烟 → 推送已有标签（不新建第二个标签）→ 创建/更新 GitHub Release 与 `VERSION.md` 记录。**先推送标签会触发 CI 构建，但不会自动创建 GitHub Release 或修改仓库文件。**
+
+### 本地验证记录（2026-12-26）
+
+环境：JDK 21、Android SDK Platform 37.2 / Build Tools 37.0.0、Gradle Wrapper 9.9.4；`--offline`；未配置签名变量（产出未签名 Release）。
+
+| 验证 | 结果 |
+| --- | --- |
+| `./gradlew :app:assembleDebug --offline` | 成功；`app/build/outputs/apk/debug/output-metadata.json` 为 `versionCode=30001`、`versionName=v4`；构建前后标签集合相同（未分配新标签） |
+| 第一次 `./gradlew :app:assembleRelease --offline`（未设 `OBTAINX_RELEASE_TAG`） | 成功；标签账本自动创建 `v4.2`；Release 元数据 `versionCode=30002`、`versionName=v4.2`；`aapt2 dump badging app-release-unsigned.apk` 输出 `versionCode='30002' versionName='v4.2'` |
+| 第二次 `./gradlew :app:assembleRelease --offline` | 成功；自动创建 `v4.3`；元数据与 badging 为 `30003` / `v4.3`；证明每次 Release 构建递增且高于上一次 |
+| 文档更新后的最终 `./gradlew :app:assembleRelease --offline` | 成功；自动创建 `v4.4`（标签消息 `trigger=gradle`）；`output-metadata.json` 与 `aapt2 dump badging app-release-unsigned.apk` 均为 `versionCode='30004'` / `versionName='v4.4'`；本地产出未签名包 |
+| `OBTAINX_RELEASE_TAG=v4.2 ./gradlew :app:assembleRelease --offline` | 成功；元数据回到 `30002` / `v4.2`；未新增标签（复现同一分配） |
+| `bash scripts/release-version.sh resolve --tag v4.2` | 输出 `versionName=v4.2`、`versionCode=30002`、`versionTag=v4.2` |
+| 8 个并发 `allocate`（临时克隆，`OBTAINX_RELEASE_SKIP_FETCH=1`） | 8 个全部成功，得到 `v4.2`–`v4.9` 八个不同编号，无重复、无失败 |
+| `git diff --check` | 通过（无输出） |
+| GitHub Actions workflow | 本机无法实跑；YAML 已通过解析校验，步骤命令与上表本地验证等价（`[未在 Actions 实跑]`） |
+
+---
+
 2026-12-24｜包名 `dev.bikram.obtainx`｜版本 `v3`（30000）｜arm64-v8a｜minSdk 26
 
 本次 Release 在 2.37.0-miuix（23701）基线上完成 v3 更新，versionCode 递增到 30000。**对外分发前仍需完成真机复测和原正式密钥的安全处置。**

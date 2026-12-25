@@ -1,5 +1,14 @@
 # 版本记录
 
+## Release 自动版本（v4 版本线，自 v4.2 起）— 2026-12-26
+
+- **当前基线**：`v4` 与 `v4.1` 都固定使用 versionCode `30001`（`v4.1` 是 `v4` 线最后一个硬编码版本）。从 `v4.2` 起，每次 Release 构建都会自动分配新的版本名与 versionCode，不再在 `app/build.gradle.kts` 中写死。
+- **版本来源**：Git 标签账本 `v4.<N>`（N 为 ≥1 的整数）。`versionName = v4.<N>`，`versionCode = 30000 + N`。`v4` / `v4.1` 只作为序号 1 的地板，因此第一个自动分配版本是 `v4.2`（`30002`）。
+- **Debug**：`:app:assembleDebug` 始终保持 `versionName = v4`、`versionCode = 30001`，不触发版本分配。
+- **Release**：`:app:assembleRelease` 未指定 `OBTAINX_RELEASE_TAG` 时，由 `scripts/release-version.sh allocate` 原子创建下一个 `v4.<N>` 标签后再构建；`scripts/build-release.sh` 先分配、再把同一编号传给 Gradle；CI 的 `Release` workflow 按标签构建并校验产物元数据。本地测试/构建/签名失败不会删除本地标签（同一克隆内该编号已被占用，重试默认下一个编号）；但**只有标签成功推送到共享远端后，编号才保证永久消耗**。`git push` 失败（远端未创建标签）时没有此保证，可重新分配（CI 空 `tag` dispatch 推送失败会在测试/构建前退出，不产出 APK，runner 销毁后下次 dispatch 可能得到同一编号）。重跑同一已持久化标签得到同一版本（不复用、不回退）。
+- **发布**：新标签默认只在本地，验收后 `git push origin v4.N` 才发布并触发 Release workflow。发布标签、`versionName`、`versionCode` 与 `VERSION.md` 记录一一对应，标签发布后不移动、不删除。完整策略、重试、并发保障与对齐方式见 [docs/RELEASE.md](docs/RELEASE.md)「Release 自动版本」。
+- **本次验证的本地分配**：2026-12-26 在本地仓库验证时依次创建并占用了本地标签 `v4.2`（30002）、`v4.3`（30003）、`v4.4`（30004）与 `v4.5`（30005），产物为未签名 Release APK，仅用于验证、未发布、标签未推送（未进入共享远端账本）。下一次本地分配由本地标签账本决定（不低于 `v4.6` / `30006`）；若在其它克隆或 CI 分配，以当地与已 fetch 的标签账本为准。
+
 ## Obtain-Next v4（versionCode 30001）— 2026-12-24
 
 - **更名与版本号**：项目由 ObtainX-Miuix 更名为 Obtain-Next，`versionName` 递增至 `v4`、`versionCode` 递增至 `30001`（支持覆盖安装 v3）。`settings.gradle.kts` 的 `rootProject.name`、应用名与界面文案（中/英）、主题样式（`Theme.ObtainNext` / `BaseTheme.ObtainNext`）、备份默认文件名（`obtain-next-backup-*.json`）、Release 脚本输出名与 `HttpClient.USER_AGENT`（`Obtain-Next/v4`）同步更新；上游 ObtainX 链接与说明保留。
@@ -79,6 +88,7 @@
 
 | 日期 | versionName | versionCode | 说明 |
 | --- | --- | --- | --- |
+| 2026-12-25 | v4.1 | 30001 | 标签 `v4.1`；v4 线最后一个硬编码版本（`versionCode` 仍为 30001） |
 | 2026-12-24 | v4 | 30001 | 更名为 Obtain-Next、完善首次权限引导、修复未安装应用 null 误报更新、新增独立外观设置页与 Miuix 微调、去除排序并恢复顶栏渐进模糊 |
 | 2026-12-24 | v3 | 30000 | 版本号更新到 v3、去除 Monet 调色、安装方式可选 Shizuku/第三方安装器、主页排序并删除文件夹分组 |
 | 2026-12-24 | 2.37.0-miuix | 23701 | 源码基线首次入库（本文件） |
