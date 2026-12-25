@@ -1,6 +1,6 @@
 # Obtain-Next · §11.4 实施与发布核对
 
-> 2026-12-24 起项目更名为 Obtain-Next；包名 `dev.bikram.obtainx`、签名配置与本地存储不变。新备份的完整段为 `obtainNext`，仍读取旧 `obtainxMiuix` 和顶层 `apps`。下方 v3 验证记录为更名前的历史基线，不能作为新构建的签名或真机验证证据。
+> Obtain-Next v4 使用独立包名 `dev.bikram.obtainnext`，可与上游 ObtainX（`dev.bikram.obtainx`）并存。包名变化意味着 Android 将 v4 作为独立应用安装，旧应用数据不会自动迁移；跟踪列表可通过 JSON 备份导入。下方 v3 验证记录对应旧包名 `dev.bikram.obtainx`，仅作历史记录。
 
 2026-12-24｜包名 `dev.bikram.obtainx`｜版本 `v3`（30000）｜arm64-v8a｜minSdk 26
 

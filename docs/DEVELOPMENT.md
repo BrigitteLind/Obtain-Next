@@ -1,6 +1,6 @@
 # Obtain-Next 开发文档
 
-> **Obtain-Next 重构（2026-12-24）**：项目更名为 Obtain-Next（`rootProject.name`、应用名、主题样式 `Theme.ObtainNext`、备份文件名 `obtain-next-backup-*.json`、HTTP User-Agent `Obtain-Next/v3`）；包名 `dev.bikram.obtainx`、SharedPreferences `obtainx_store` 与旧备份解析保持兼容（新备份写入 `obtainNext` 段并保留 Obtainium 兼容段，仍可读取旧 `obtainxMiuix` 段）。本次修复本地未安装应用把字面量 `null` 或备份中的陈旧 `installedVersion` 当作已安装版本并误报更新的问题：状态只信任实时 `PackageManager` 查询结果；`Settings` 删除 `sortMode` 并新增外观字段 `wideScreenBottomBar`、`showUpdateBadge`、`topBarBlur`、`topBarExpandable`、`cardCompact`；主页移除排序入口，固定顺序为「置顶 → 有更新 → 已安装 → 未安装」，组内按名称（不区分大小写）排序。下文 v3 及更早段落为历史记录，与本节冲突处以本节为准。
+> **Obtain-Next 重构（2026-12-24）**：项目更名为 Obtain-Next（`rootProject.name`、应用名、主题样式 `Theme.ObtainNext`、备份文件名 `obtain-next-backup-*.json`、HTTP User-Agent `Obtain-Next/v4`）；应用包名从 `dev.bikram.obtainx` 改为 `dev.bikram.obtainnext`，可与上游 ObtainX 并存。包名变化后 Android 按独立应用安装，原应用数据不会自动迁移；本应用仍使用 SharedPreferences `obtainx_store` 并兼容旧备份（新备份写入 `obtainNext` 段并保留 Obtainium 兼容段，仍可读取旧 `obtainxMiuix` 段）。本次修复本地未安装应用把字面量 `null` 或备份中的陈旧 `installedVersion` 当作已安装版本并误报更新的问题：状态只信任实时 `PackageManager` 查询结果；`Settings` 删除 `sortMode` 并新增外观字段 `wideScreenBottomBar`、`showUpdateBadge`、`topBarBlur`、`topBarExpandable`、`cardCompact`；主页移除排序入口，固定顺序为「置顶 → 有更新 → 已安装 → 未安装」，组内按名称（不区分大小写）排序。下文 v3 及更早段落为历史记录，与本节冲突处以本节为准。
 
 > **历史 v3 基线（2026-12-24）**：更名前的 `v3`（versionCode 30000）去除 Monet 调色及分类/文件夹分组，增加安装方式四选一和五种排序。五种排序已由上方固定顺序取代。发布前核对见 [RELEASE.md](RELEASE.md)。
 
@@ -175,7 +175,7 @@
 
 ### 1.1 项目定位
 
-**Obtain-Next** 是 [ObtainX](https://github.com/bikram-agarwal/ObtainX) 的原生 Android 重写版。它直接从应用发布源跟踪 Android 应用更新，保留包名 `dev.bikram.obtainx`，以 Kotlin、Jetpack Compose 和 [miuix](https://github.com/compose-miuix-ui/miuix) 实现界面。
+**Obtain-Next** 是 [ObtainX](https://github.com/bikram-agarwal/ObtainX) 的原生 Android 重写版。它直接从应用发布源跟踪 Android 应用更新，使用独立包名 `dev.bikram.obtainnext`，可与上游应用并存；以 Kotlin、Jetpack Compose 和 [miuix](https://github.com/compose-miuix-ui/miuix) 实现界面。
 
 - 上游 ObtainX 是 Flutter 应用（`lib/` 下约 165 个 Dart 文件），无法直接复用 miuix（Kotlin/Compose Multiplatform 库），因此本项目属于**功能等价的子集重写**，不是原仓库的 UI 层替换分支。
 - 应用形态：单 Activity、单 ViewModel、无第三方导航库/DI 框架的轻量 Compose 应用；数据全部保存在本机（SharedPreferences + 应用私有目录），无自建后端。
@@ -218,7 +218,7 @@ Obtain-Next/
     └── src/
         ├── main/
         │   ├── AndroidManifest.xml
-        │   ├── java/dev/bikram/obtainx/
+        │   ├── java/dev/bikram/obtainnext/
         │   │   ├── MainActivity.kt          # 唯一 Activity + 根 Composable ObtainXApp（275 行）
         │   │   ├── ObtainXViewModel.kt      # 全部业务状态与操作（619 行）
         │   │   ├── data/
@@ -240,7 +240,7 @@ Obtain-Next/
         │       ├── drawable/ic_launcher_foreground.xml
         │       ├── mipmap-anydpi-v26/ic_launcher.xml
         │       └── values/{colors.xml,strings.xml,themes.xml}
-        └── test/java/dev/bikram/obtainx/
+        └── test/java/dev/bikram/obtainnext/
             └── VersionCompareTest.kt        # 版本比较 JVM 单测（38 行）
 ```
 
@@ -249,10 +249,10 @@ Obtain-Next/
 ### 2.2 应用入口与 Android 组件
 
 - **Application**：`AndroidManifest.xml` 未指定 `android:name`，使用系统默认 `Application`；**没有自定义 Application 类**，没有全局初始化逻辑 `[已确认]`。
-- **Activity**：`dev.bikram.obtainx.MainActivity`（`exported=true`，`windowSoftInputMode=adjustResize`，LAUNCHER 入口；没有处理外部 URL 的 `VIEW` intent-filter）`[已确认]`。
+- **Activity**：`dev.bikram.obtainnext.MainActivity`（`exported=true`，`windowSoftInputMode=adjustResize`，LAUNCHER 入口；没有处理外部 URL 的 `VIEW` intent-filter）`[已确认]`。
   - `onCreate`：`enableEdgeToEdge()` → `setContent { ObtainXTheme(settings) { ObtainXApp(vm) } }`，其中 `vm` 通过 `androidx.activity.viewModels()` 获取 `ObtainXViewModel` `[已确认]`。
   - `onResume`：调用 `vm.onAppResume()`（刷新已安装版本；若存在因缺少"安装未知应用"权限而挂起的安装且权限已授予，则续接安装）`[已确认]`。
-- **BroadcastReceiver**：`dev.bikram.obtainx.data.InstallResultReceiver`（`exported=false`，清单静态注册），接收 `PackageInstaller` 会话的 `PendingIntent` 广播，转发为应用内 `InstallBus` 事件 `[已确认]`。
+- **BroadcastReceiver**：`dev.bikram.obtainnext.data.InstallResultReceiver`（`exported=false`，清单静态注册），接收 `PackageInstaller` 会话的 `PendingIntent` 广播，转发为应用内 `InstallBus` 事件 `[已确认]`。
 - **权限**：声明 `INTERNET`、`REQUEST_INSTALL_PACKAGES`、`QUERY_ALL_PACKAGES`、`POST_NOTIFICATIONS` 和 Shizuku `API_V23`。不申请存储权限（备份走 SAF）。`PermissionDialog` 负责首次引导与「设置 → 应用权限」入口；`PermissionHelper` 将首次引导关闭及通知申请记录存入本机 `permission_guide` 偏好，不随 JSON 迁移。Android 13+ 的通知权限仅在用户点击后申请，拒绝后改为系统设置入口。后台检查仍需单独开启。
 - **包可见性**：用户跟踪的包名事先未知，可能没有启动器，因此声明 `QUERY_ALL_PACKAGES`，不是动态权限。权限页在 IO 线程检测应用列表，只展示可读、仅系统应用或受限，不保留列表。厂商系统可能仅返回部分包，无法保证任一特定包可见；MIUI / HyperOS 用户可从应用详情调整「获取应用列表」。返回前台通过 `onAppResume` 复查权限及跟踪包版本。
 - **页面导航**：无 Navigation 组件、无多 Activity。`ObtainXApp` 内用两个 `rememberSaveable` 状态驱动：`tab: Int`（0 Apps / 1 Add / 2 Backup / 3 Settings）与 `detailId: String?`（非空时展示详情页并隐藏底部导航栏）`[已确认]`。
@@ -419,7 +419,7 @@ Obtain-Next/
 
 ### 4.6 `data/Installer.kt`
 
-- 常量：`ACTION_INSTALL_STATUS = "dev.bikram.obtainx.action.INSTALL_STATUS"`、`EXTRA_APP_ID`、`EXTRA_VERSION`。
+- 常量：`ACTION_INSTALL_STATUS = "dev.bikram.obtainnext.action.INSTALL_STATUS"`、`EXTRA_APP_ID`、`EXTRA_VERSION`。
 - `InstallEvent` 三种终态：`Success(appId, version, viaRoot=false, viaShizuku=false)`、`HandedOff(appId, version)`（已交给第三方安装器，不等于安装成功）、`Failed(appId, message)`；`InstallBus.events: MutableSharedFlow<InstallEvent>(extraBufferCapacity=32)`。
 - `InstallResultReceiver : BroadcastReceiver`：校验 action；读取 `PackageInstaller.EXTRA_STATUS`：
   - `STATUS_PENDING_USER_ACTION`：取出 `Intent.EXTRA_INTENT` 并 `addFlags(FLAG_ACTIVITY_NEW_TASK)` 后 `startActivity`（系统安装确认页）；
@@ -694,15 +694,15 @@ ObtainXViewModel.onInstallEvent
 
 | 项 | 值 |
 | --- | --- |
-| 广播 action | `dev.bikram.obtainx.action.INSTALL_STATUS` |
-| 接收器类 | `dev.bikram.obtainx.data.InstallResultReceiver`（显式 `PendingIntent.getBroadcast`，请求码 = sessionId，`FLAG_UPDATE_CURRENT or FLAG_MUTABLE`） |
-| Intent extras | `EXTRA_APP_ID = "dev.bikram.obtainx.extra.APP_ID"`（String）、`EXTRA_VERSION = "dev.bikram.obtainx.extra.VERSION"`（String） |
+| 广播 action | `dev.bikram.obtainnext.action.INSTALL_STATUS` |
+| 接收器类 | `dev.bikram.obtainnext.data.InstallResultReceiver`（显式 `PendingIntent.getBroadcast`，请求码 = sessionId，`FLAG_UPDATE_CURRENT or FLAG_MUTABLE`） |
+| Intent extras | `EXTRA_APP_ID = "dev.bikram.obtainnext.extra.APP_ID"`（String）、`EXTRA_VERSION = "dev.bikram.obtainnext.extra.VERSION"`（String） |
 | 系统回传读取 | `PackageInstaller.EXTRA_STATUS`、`PackageInstaller.EXTRA_STATUS_MESSAGE`、`Intent.EXTRA_INTENT`（待用户确认的 Intent） |
 | 事件总线 | `InstallBus.events: MutableSharedFlow<InstallEvent>`（`Success(appId, version, viaRoot, viaShizuku)` / `HandedOff(appId, version)` / `Failed(appId, message)`） |
 | 下载落盘 | `${filesDir}/apks/${appId}.apk`（临时文件 `.apk.part`，成功校验 `PK` 后重命名）；`Installer.withDownload` 在下载/安装结束后清理临时 APK |
 | 系统安装会话 | `PackageInstaller.Session`（`Installer.installApk`）→ `commit(PendingIntent)` → `InstallResultReceiver` → `InstallBus` |
 | Shizuku | `ShizukuProvider`（`${applicationId}.shizuku`，权限 `moe.shizuku.manager.permission.API_V23`）；`ShizukuInstaller` 仅流式 `pm install -S <size> -r -d`（120 秒超时；超时/取消销毁进程并关闭管道）；Shizuku 与第三方/系统方式卸载走系统 `ACTION_DELETE`，仅 Root 可用时走 `su` |
-| 第三方安装器 | `ThirdPartyChooserActivity`（action `dev.bikram.obtainx.THIRD_PARTY_INSTALL`，extra `apk_path`）；`ACTION_INSTALL_PACKAGE` / `ACTION_VIEW`（APK MIME）+ `FLAG_GRANT_READ_URI_PERMISSION`；`FileProvider` authority `${applicationId}.fileprovider`，路径 `third_party_install/`（`res/xml/file_paths.xml`） |
+| 第三方安装器 | `ThirdPartyChooserActivity`（action `dev.bikram.obtainnext.THIRD_PARTY_INSTALL`，extra `apk_path`）；`ACTION_INSTALL_PACKAGE` / `ACTION_VIEW`（APK MIME）+ `FLAG_GRANT_READ_URI_PERMISSION`；`FileProvider` authority `${applicationId}.fileprovider`，路径 `third_party_install/`（`res/xml/file_paths.xml`） |
 | 安装权限 | `REQUEST_INSTALL_PACKAGES`；`ACTION_MANAGE_UNKNOWN_APP_SOURCES` 设置页；返回前台由 `InstallPermission` 续接 |
 | 交接语义 | 第三方安装器接收 APK 后本应用无法确认安装结果，`HandedOff` 不写 `installedVersion`；回到前台由 `onAppResume` 刷新系统真实已装版本；APK 副本保留 24 小时后清理 |
 
@@ -1030,8 +1030,8 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 
 ### 10.5 升级与签名注意事项
 
-- **包名冲突**：`applicationId` 与官方 ObtainX 相同（`dev.bikram.obtainx`）但签名证书不同，**不能覆盖安装官方 ObtainX**，需先卸载官方版（会清空其数据；建议先在官方版导出 JSON，再在本应用 Backup → Import 导入）。
-- 本应用后续版本必须使用同一 `obtainx-release.jks` 才能覆盖安装；`versionCode` 必须递增。
+- **与上游共存**：Obtain-Next 的 `applicationId` 为 `dev.bikram.obtainnext`，上游 ObtainX 为 `dev.bikram.obtainx`，两者可以并存。因包名不同，Android 不会自动迁移旧应用数据；需要时通过 JSON 导出/导入跟踪列表。
+- Obtain-Next 后续版本必须使用同一 `obtainx-release.jks` 才能覆盖安装；`versionCode` 必须递增。
 - Release 未开混淆：若未来开启 `isMinifyEnabled = true`，需为 `InstallResultReceiver`（清单已声明）、OkHttp/Okio、org.json 反射使用路径补 keep 规则并回归验证。
 
 ### 10.6 交付物（2026-12-23）
@@ -1110,7 +1110,7 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 | 备份格式 | `ObtainXViewModel.buildBackupJson` / `importBackup` / `parseObtainiumApps` / `exportBackup` / `importBackupFrom`、`ui/BackupScreen.kt` |
 | 页面结构与导航 | `MainActivity.kt`（`ObtainXApp`）、各 `ui/*Screen.kt` 的 `*Content` 入口参数 |
 | 构建/签名/版本号 | `app/build.gradle.kts`、根 `build.gradle.kts`、`gradle/wrapper/gradle-wrapper.properties`、`docs/RELEASE.md` |
-| 测试 | `app/src/test/java/dev/bikram/obtainx/VersionCompareTest.kt`；运行命令见 §7.5 |
+| 测试 | `app/src/test/java/dev/bikram/obtainnext/VersionCompareTest.kt`；运行命令见 §7.5 |
 | 已知坑与边界 | §7.6（构建）、§10.3（未验证）、§11（限制与改进） |
 
 ---

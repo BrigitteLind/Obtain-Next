@@ -3,7 +3,7 @@
 ## Obtain-Next v4（versionCode 30001）— 2026-12-24
 
 - **更名与版本号**：项目由 ObtainX-Miuix 更名为 Obtain-Next，`versionName` 递增至 `v4`、`versionCode` 递增至 `30001`（支持覆盖安装 v3）。`settings.gradle.kts` 的 `rootProject.name`、应用名与界面文案（中/英）、主题样式（`Theme.ObtainNext` / `BaseTheme.ObtainNext`）、备份默认文件名（`obtain-next-backup-*.json`）、Release 脚本输出名与 `HttpClient.USER_AGENT`（`Obtain-Next/v4`）同步更新；上游 ObtainX 链接与说明保留。
-- **兼容**：包名 `dev.bikram.obtainx`、SharedPreferences 名 `obtainx_store` 及键名不变；备份写入新的全量段 `obtainNext`，保留 Obtainium 兼容段，并继续读取旧备份中的 `obtainxMiuix` 段；旧设置/备份中的 `sortMode` 被忽略。
+- **包名与数据迁移**：applicationId 从上游兼容包名 `dev.bikram.obtainx` 改为 `dev.bikram.obtainnext`，可与上游 ObtainX 并存。Android 将其视为独立应用，原应用数据不会自动迁移；可通过导出/导入 JSON 转移跟踪列表。Obtain-Next 内部 SharedPreferences 名 `obtainx_store` 及键名保持不变；备份写入新的全量段 `obtainNext`，保留 Obtainium 兼容段，并继续读取旧备份中的 `obtainxMiuix` 段；旧设置/备份中的 `sortMode` 被忽略。
 - **权限引导**：声明 `QUERY_ALL_PACKAGES` 并新增新安装设备首次权限引导弹窗及设置页常驻权限管理入口，覆盖通知权限（Android 13+ 动态申请与系统/渠道设置回退）和读取已安装应用权限检测与 MIUI/HyperOS「获取应用列表」授权引导，返回前台自动刷新应用列表。
 - **未安装应用误报更新修复**：字面量 `null` / `undefined` / 空白不再被当作版本号或包名（`cleanTextOrNull`）；应用状态只信任实时 `PackageManager` 查询结果，不再在缺少包名时回退到备份里陈旧的 `installedVersion`；无实时已装版本时固定判定为未安装，绝不显示更新或触发更新通知。导入备份、刷新已装版本、安装成功回调与版本比较路径统一清洗。
 - **独立外观设置页**：设置页「外观」改为独立二级页面，汇总主题、语言、毛玻璃模糊总开关，并新增 `wideScreenBottomBar=false`（宽屏悬浮底栏）、`showUpdateBadge=true`（更新红色角标）、`topBarBlur=true`（顶栏渐进模糊）、`topBarExpandable=true`（主页大标题展开）、`cardCompact=false`（紧凑卡片）等即时生效的 Miuix 组件微调项；删除 `sortMode`。
@@ -12,7 +12,7 @@
 ## v3（versionCode 30000）— 2026-12-24
 
 - **状态**：基于 2.37.0-miuix（23701）源码基线完成的 v3 更新
-- **应用包名**：`dev.bikram.obtainx`（不变）
+- **应用包名**：`dev.bikram.obtainx`（此版本仍使用上游兼容包名；Obtain-Next v4 起改为 `dev.bikram.obtainnext`）
 - **versionName**：`v3`
 - **versionCode**：`30000`
 - **目标 ABI**：`arm64-v8a`

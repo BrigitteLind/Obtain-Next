@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "dev.bikram.obtainx"
+    namespace = "dev.bikram.obtainnext"
     compileSdk {
         version = release(37) {
             minorApiLevel = 2
@@ -13,7 +13,7 @@ android {
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
-        applicationId = "dev.bikram.obtainx"
+        applicationId = "dev.bikram.obtainnext"
         minSdk = 26
         targetSdk = 37
         versionCode = 30001
