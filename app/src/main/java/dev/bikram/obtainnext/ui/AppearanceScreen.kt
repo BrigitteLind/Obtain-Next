@@ -150,6 +150,16 @@ fun AppearanceContent(
                             onCheckedChange = { enabled -> vm.updateSettings { it.copy(topBarBlur = enabled) } },
                         )
                     },
+                    CardItem("matchAppIconColors") {
+                        SwitchPreference(
+                            title = stringResource(R.string.pref_match_app_icon_colors),
+                            summary = stringResource(R.string.pref_match_app_icon_colors_summary),
+                            checked = settings.matchAppIconColors,
+                            onCheckedChange = { enabled ->
+                                vm.updateSettings { it.copy(matchAppIconColors = enabled) }
+                            },
+                        )
+                    },
                 ),
             )
 

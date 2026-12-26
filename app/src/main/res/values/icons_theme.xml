@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Custom icons: picker, reset and feedback -->
+    <string name="action_change_icon">Change icon</string>
+    <string name="action_change_icon_summary">Pick an image from your photos or files</string>
+    <string name="action_reset_icon">Reset to default icon</string>
+    <string name="action_reset_icon_summary">Go back to the installed or remote app icon</string>
+    <string name="msg_icon_updated">Custom icon updated</string>
+    <string name="msg_icon_reset_done">Icon reset to default</string>
+    <string name="msg_icon_invalid_image">Unable to read that image. Choose a valid PNG, JPG, or WebP image.</string>
+
+    <!-- Icon backup: self-contained ZIP and SAF folder mirroring -->
+    <string name="section_custom_icons">App icons</string>
+    <string name="export_full_backup_zip">Export backup with icons (.zip)</string>
+    <string name="import_icons_from_folder">Restore icons from folder</string>
+    <string name="import_icons_from_folder_summary">Re-apply custom icons previously mirrored into a folder</string>
+    <string name="export_icons_to_folder">Mirror icons to folder</string>
+    <string name="export_icons_to_folder_summary">Copy each custom icon as &lt;package&gt;.user.png into a folder you pick</string>
+    <string name="msg_icons_restored">Restored %1$d custom icons</string>
+    <string name="msg_icons_mirrored">Exported %1$d icons to folder</string>
+
+    <!-- Appearance: per-app icon color matching -->
+    <string name="pref_match_app_icon_colors">Match app colors to icon</string>
+    <string name="pref_match_app_icon_colors_summary">Tint the app detail page theme with colors extracted from its icon</string>
+</resources>

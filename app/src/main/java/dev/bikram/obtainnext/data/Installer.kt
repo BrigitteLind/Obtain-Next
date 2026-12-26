@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 const val ACTION_INSTALL_STATUS = "dev.bikram.obtainnext.action.INSTALL_STATUS"
@@ -38,6 +39,9 @@ sealed interface InstallEvent {
     data class HandedOff(val appId: String, val version: String) : InstallEvent
 
     data class Failed(val appId: String, val message: String) : InstallEvent
+
+    /** The user cancelled the download or removed the item from the update queue. */
+    data class Cancelled(val appId: String) : InstallEvent
 }
 
 class InstallResultReceiver : BroadcastReceiver() {
@@ -82,7 +86,11 @@ class InstallResultReceiver : BroadcastReceiver() {
 }
 
 /** Downloads APKs and hands them to the system PackageInstaller. */
-class Installer(private val context: Context) {
+class Installer(
+    private val context: Context,
+    private val registry: DownloadRegistry = DownloadRegistry(),
+) {
+    private val notifications by lazy { DownloadNotificationController(context) }
 
     private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val progress: StateFlow<Map<String, Float>> = _progress
@@ -111,42 +119,61 @@ class Installer(private val context: Context) {
 
         _downloading.update { it + app.id }
         _progress.update { it + (app.id to 0f) }
+        var token: DownloadToken? = null
         try {
             val req = Request.Builder()
                 .url(url)
                 .header("User-Agent", HttpClient.USER_AGENT)
                 .build()
             val call = HttpClient.client.newCall(req)
-            // Large APK transfers need a longer budget than source metadata requests.
-            call.timeout().timeout(15, TimeUnit.MINUTES)
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) throw SourceException(AppStrings.get(R.string.err_download_failed, resp.code))
-                val body = resp.body ?: throw SourceException(AppStrings.get(R.string.err_empty_response))
-                val total = body.contentLength().takeIf { it > 0 } ?: app.latestApkSize ?: -1L
-                var done = 0L
-                var lastEmit = 0L
-                body.byteStream().use { input ->
-                    tmp.outputStream().use { out ->
-                        val buf = ByteArray(64 * 1024)
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total > 0) {
-                                val p = (done.toFloat() / total).coerceIn(0f, 1f)
-                                if (done - lastEmit > 128 * 1024 || p >= 1f) {
+            val downloadToken = registry.attachCall(app.id, call)
+            token = downloadToken
+            // Cancellation may have arrived before the call was attached.
+            downloadToken.throwIfCancelled()
+            notifications.startOrUpdate(app, 0f, 0L, -1L)
+            try {
+                // Large APK transfers need a longer budget than source metadata requests.
+                call.timeout().timeout(15, TimeUnit.MINUTES)
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful) throw SourceException(AppStrings.get(R.string.err_download_failed, resp.code))
+                    val body = resp.body ?: throw SourceException(AppStrings.get(R.string.err_empty_response))
+                    val total = body.contentLength().takeIf { it > 0 } ?: app.latestApkSize ?: -1L
+                    var done = 0L
+                    var lastEmit = 0L
+                    body.byteStream().use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                downloadToken.throwIfCancelled()
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                done += n
+                                if (total > 0) {
+                                    val p = (done.toFloat() / total).coerceIn(0f, 1f)
+                                    if (done - lastEmit > 128 * 1024 || p >= 1f) {
+                                        lastEmit = done
+                                        _progress.update { it + (app.id to p) }
+                                        notifications.startOrUpdate(app, p, done, total)
+                                    }
+                                } else if (done - lastEmit > 128 * 1024) {
                                     lastEmit = done
-                                    _progress.update { it + (app.id to p) }
+                                    notifications.startOrUpdate(app, null, done, total)
                                 }
                             }
+                            out.flush()
                         }
-                        out.flush()
                     }
+                    if (total > 0) _progress.update { it + (app.id to 1f) }
+                    downloadToken.throwIfCancelled()
                 }
-                if (total > 0) _progress.update { it + (app.id to 1f) }
+            } catch (e: IOException) {
+                // OkHttp reports Call.cancel() as a plain IOException; a user cancel is not a failure.
+                if (downloadToken.cancelled) throw DownloadCancelledException() else throw e
             }
+            // Do not keep a verified-looking partial file when the user cancels at the boundary.
+            downloadToken.throwIfCancelled()
 
             // A real APK is a ZIP archive; reject HTML error pages early.
             val magic = ByteArray(2)
@@ -159,6 +186,9 @@ class Installer(private val context: Context) {
                 tmp.delete()
             }
         } finally {
+            // The coordinator still needs the token while checking package and signature.
+            token?.call = null
+            notifications.finish(app.id)
             _downloading.update { it - app.id }
             _progress.update { it - app.id }
         }

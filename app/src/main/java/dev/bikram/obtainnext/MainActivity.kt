@@ -43,6 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainnext.data.UpdateStatus
 import dev.bikram.obtainnext.data.InstallMethod
+import androidx.compose.runtime.key
+import dev.bikram.obtainnext.ui.AppPanes
+import dev.bikram.obtainnext.ui.TwoPaneBackAction
+import dev.bikram.obtainnext.ui.twoPaneBackAction
+import dev.bikram.obtainnext.ui.shouldUseTwoPane
+import dev.bikram.obtainnext.ui.shouldAutoSelect
+import dev.bikram.obtainnext.ui.windowWidth
 import dev.bikram.obtainnext.ui.AddAppContent
 import dev.bikram.obtainnext.ui.AppDetailContent
 import dev.bikram.obtainnext.ui.AppearanceContent
@@ -108,8 +115,15 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
     var appearanceOpen by rememberSaveable { mutableStateOf(false) }
-    val selectTab: (Int) -> Unit = { index ->
+    val width = windowWidth()
+    val split = shouldUseTwoPane(width.value)
+    var detailClosedByUser by rememberSaveable { mutableStateOf(false) }
+    val closeDetail: () -> Unit = {
         detailId = null
+        detailClosedByUser = true
+    }
+    val selectTab: (Int) -> Unit = { index ->
+        if (!split && tab == 0 && detailId != null) closeDetail()
         appearanceOpen = false
         tab = index
     }
@@ -128,7 +142,8 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     val updateCount = states.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
     val detailState = detailId?.let { id -> states.find { it.app.id == id } }
     val useRail = rememberIsWideScreen() && !settings.wideScreenBottomBar
-    val showBottomBar = !useRail && detailState == null
+    val fullDetail = !split && tab == 0 && detailState != null
+    val showBottomBar = !useRail && !fullDetail
 
     val appsLabel = stringResource(R.string.nav_apps)
     val addLabel = stringResource(R.string.nav_add)
@@ -144,8 +159,14 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     val expandRailLabel = stringResource(R.string.cd_expand_rail)
     val collapseRailLabel = stringResource(R.string.cd_collapse_rail)
 
-    LaunchedEffect(detailId, detailState) {
-        if (detailId != null && detailState == null) detailId = null
+    val firstId = states.firstOrNull { !it.app.onDemandOnly }?.app?.id
+    LaunchedEffect(detailId, detailState != null, split, tab, firstId, detailClosedByUser) {
+        // appStates starts empty; do not discard a saved selection while it loads.
+        if (detailId != null && detailState == null && vm.apps.value.none { it.id == detailId }) {
+            closeDetail()
+        } else if (shouldAutoSelect(split, tab, detailId, detailClosedByUser)) {
+            detailId = firstId
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -182,8 +203,15 @@ fun ObtainXApp(vm: ObtainXViewModel) {
         }
     }
 
-    BackHandler(enabled = detailId != null) { detailId = null }
-    BackHandler(enabled = detailId == null && !appearanceOpen && tab != 0) { tab = 0 }
+    val backAction = twoPaneBackAction(appearanceOpen, tab, detailId)
+    BackHandler(enabled = backAction != TwoPaneBackAction.EXIT_SYSTEM) {
+        when (backAction) {
+            TwoPaneBackAction.CLOSE_APPEARANCE -> appearanceOpen = false
+            TwoPaneBackAction.OPEN_APPS_TAB -> tab = 0
+            TwoPaneBackAction.CLEAR_DETAIL -> closeDetail()
+            TwoPaneBackAction.EXIT_SYSTEM -> Unit
+        }
+    }
 
     val railState = rememberGlassNavigationRailState(initialExpanded = true)
     val colors = MiuixTheme.colorScheme
@@ -275,20 +303,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                     },
                                 ),
                         ) {
-                            if (detailState != null) {
-                                AppDetailContent(
-                                    vm = vm,
-                                    state = detailState,
-                                    checking = checking.contains(detailState.app.id),
-                                    downloading = downloading.contains(detailState.app.id),
-                                    progress = progress[detailState.app.id],
-                                    busy = busyInstalling.contains(detailState.app.id),
-                                    rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
-                                        rootAvailable == true,
-                                    bottomPadding = pageBottomPadding,
-                                    onBack = { detailId = null },
-                                )
-                            } else if (appearanceOpen) {
+                            if (appearanceOpen) {
                                 AppearanceContent(
                                     vm = vm,
                                     settings = settings,
@@ -297,19 +312,45 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                 )
                             } else {
                                 when (tab) {
-                                    0 -> AppListContent(
-                                        vm = vm,
-                                        states = states,
-                                        refreshing = refreshing,
-                                        downloading = downloading,
-                                        progress = progress,
-                                        busyInstalling = busyInstalling,
-                                        topBarExpandable = settings.topBarExpandable,
-                                        cardCompact = settings.cardCompact,
-                                        bottomPadding = pageBottomPadding,
-                                        onOpenDetail = { id -> detailId = id },
-                                        onGoAdd = { tab = 1 },
-                                    )
+                                    0 -> AppPanes(
+                                        width = width,
+                                        hasDetail = detailState != null,
+                                        empty = firstId == null,
+                                        list = {
+                                            AppListContent(
+                                                vm = vm,
+                                                states = states,
+                                                refreshing = refreshing,
+                                                downloading = downloading,
+                                                progress = progress,
+                                                busyInstalling = busyInstalling,
+                                                topBarExpandable = settings.topBarExpandable,
+                                                cardCompact = settings.cardCompact,
+                                                bottomPadding = pageBottomPadding,
+                                                selectedAppId = detailId,
+                                                onOpenDetail = { id ->
+                                                    detailId = id
+                                                    detailClosedByUser = false
+                                                },
+                                                onGoAdd = { tab = 1 },
+                                            )
+                                        },
+                                    ) {
+                                        if (detailState != null) key(detailState.app.id) {
+                                            AppDetailContent(
+                                                vm = vm,
+                                                state = detailState,
+                                                checking = checking.contains(detailState.app.id),
+                                                downloading = downloading.contains(detailState.app.id),
+                                                progress = progress[detailState.app.id],
+                                                busy = busyInstalling.contains(detailState.app.id),
+                                                rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
+                                                    rootAvailable == true,
+                                                bottomPadding = pageBottomPadding,
+                                                onBack = if (split) null else closeDetail,
+                                            )
+                                        }
+                                    }
 
                                     1 -> AddAppContent(
                                         vm = vm,
@@ -338,7 +379,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                     if (useRail) {
                         GlassNavigationRail(
                             items = glassItems,
-                            selectedIndex = if (detailState == null) tab else -1,
+                            selectedIndex = if (fullDetail) -1 else tab,
                             onSelect = selectTab,
                             backdrop = navigationBackdrop,
                             state = railState,

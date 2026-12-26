@@ -10,7 +10,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 /** One batch must not send the user back to Settings after they declined. */
-class InstallBatch {
+class InstallBatch(val isBatch: Boolean = false) {
     internal var permissionDeclined = false
 }
 

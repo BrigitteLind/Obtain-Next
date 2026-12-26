@@ -34,10 +34,12 @@ private val WideScreenMinWidth = 600.dp
 
 /** Windows >= 600dp default to a rail unless the user prefers floating navigation. */
 @Composable
-fun rememberIsWideScreen(): Boolean {
-    val containerSize = LocalWindowInfo.current.containerSize
-    val density = LocalDensity.current
-    return with(density) { containerSize.width.toDp() >= WideScreenMinWidth }
+fun rememberIsWideScreen(): Boolean = windowWidth() >= WideScreenMinWidth
+
+@Composable
+fun windowWidth(): Dp {
+    val width = LocalWindowInfo.current.containerSize.width
+    return with(LocalDensity.current) { width.toDp() }
 }
 
 @Composable

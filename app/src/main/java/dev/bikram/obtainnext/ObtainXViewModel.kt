@@ -5,6 +5,7 @@ import android.app.UiModeManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.DocumentsContract
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.bikram.obtainnext.data.AppRelease
@@ -12,8 +13,11 @@ import dev.bikram.obtainnext.data.AppStore
 import dev.bikram.obtainnext.data.AppStrings
 import dev.bikram.obtainnext.data.AppUiState
 import dev.bikram.obtainnext.data.BackupCodec
+import dev.bikram.obtainnext.data.CustomIconStore
+import dev.bikram.obtainnext.data.IconBackupZip
 import dev.bikram.obtainnext.data.InstalledCandidate
 import dev.bikram.obtainnext.data.CheckResult
+import dev.bikram.obtainnext.data.DownloadRuntime
 import dev.bikram.obtainnext.data.GitHubTokenStore
 import dev.bikram.obtainnext.data.InstallBatch
 import dev.bikram.obtainnext.data.InstallCoordinator
@@ -80,11 +84,30 @@ data class BackupPreview(
     val apps: List<TrackedApp>,
     val settings: Settings?,
     val duplicates: Set<String>,
+    /** Custom icons carried by a ZIP backup (key -> PNG bytes); empty for plain JSON backups. */
+    val customIcons: Map<String, ByteArray> = emptyMap(),
 )
+
+/** A backup source: raw JSON text or the bytes of a `.json` / `.zip` file. */
+sealed interface BackupInput {
+    data class JsonText(val text: String) : BackupInput
+    data class FileBytes(val bytes: ByteArray) : BackupInput
+}
+
+private data class ParsedRestore(
+    val decoded: BackupCodec.Decoded,
+    val icons: Map<String, ByteArray>,
+    val replaceIcons: Boolean,
+)
+
+private const val MAX_BACKUP_INPUT_BYTES = 64 * 1024 * 1024
 
 class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = AppStore.get(app)
+    private val customIconStore = CustomIconStore.get(app)
+    /** key -> revision of the stored custom icons; observed by the UI to refresh icons. */
+    val customIconVersions: StateFlow<Map<String, Long>> = customIconStore.versions
     private val tokens = GitHubTokenStore(app)
     private val tokenLock = Mutex()
     private val _hasGitHubToken = MutableStateFlow(false)
@@ -97,7 +120,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         combine(store.apps, _lastReleases) { list, releases ->
             list.associate { app -> app.id to app.updateHealth(release = releases[app.id]) }
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
-    private val installer = Installer(app)
+    private val installer = Installer(app, DownloadRuntime.registry)
     private val rootInstaller = RootInstaller()
     private val shizukuInstaller = ShizukuInstaller(app)
     private val thirdPartyInstaller = ThirdPartyInstaller(app)
@@ -110,6 +133,8 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     val downloadProgress: StateFlow<Map<String, Float>> = installer.progress
     val downloading: StateFlow<Set<String>> = installer.downloading
+    /** Queued, downloading or verifying apps; shared with the notification cancel action. */
+    val activeDownloads: StateFlow<Set<String>> = DownloadRuntime.registry.active
 
     val installedVersions = MutableStateFlow<Map<String, String?>>(emptyMap())
     /** Long versionCodes read live from PackageManager, in step with [installedVersions]. */
@@ -263,6 +288,11 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                 InstalledIconCache.clear()
                 _messages.tryEmit(AppStrings.get(R.string.msg_install_failed, event.message))
             }
+
+            is InstallEvent.Cancelled -> {
+                // A user cancel is not an error: keep the installed state and only acknowledge it.
+                _messages.tryEmit(AppStrings.get(R.string.msg_download_cancelled))
+            }
         }
     }
 
@@ -374,11 +404,18 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         val queue = results.filter {
             !it.app.trackOnly && it.canInstall(it.app, installedVersions.value, installedVersionCodes.value)
         }
-        val batch = InstallBatch()
+        val batch = InstallBatch(isBatch = true)
+        DownloadRuntime.registry.resetBatch()
         var installed = 0
         var handedOff: String? = null
+        var cancelled = false
+        var cancelSignalled = false
         if (queue.isNotEmpty()) _messages.tryEmit(AppStrings.get(R.string.msg_updating, queue.size))
         for (result in queue) {
+            if (DownloadRuntime.registry.isBatchStopped()) {
+                cancelled = true
+                break
+            }
             val app = result.app
             val current = apps.value.find { it.id == app.id } ?: continue
             // Re-check after every system dialog. A version may since have been skipped or installed.
@@ -392,12 +429,22 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                     break
                 }
                 is InstallEvent.Failed -> failures += "${app.name}: ${event.message}"
+                is InstallEvent.Cancelled -> {
+                    // Cancelling one queued/active app skips only that app; only "cancel all"
+                    // (which sets the batch stop flag) abandons the rest of the update batch.
+                    if (DownloadRuntime.registry.isBatchStopped()) {
+                        cancelled = true
+                        cancelSignalled = true
+                        break
+                    }
+                }
             }
         }
         if (failures.isNotEmpty()) _report.value = UpdateReport(installed, failures)
         val handed = handedOff
         when {
             handed != null -> _messages.tryEmit(AppStrings.get(R.string.msg_batch_handed_off, handed))
+            cancelled -> if (!cancelSignalled) _messages.tryEmit(AppStrings.get(R.string.msg_download_cancelled))
             failures.isNotEmpty() -> Unit
             results.isEmpty() -> _messages.tryEmit(AppStrings.get(R.string.msg_no_apps_to_check))
             queue.isEmpty() -> _messages.tryEmit(AppStrings.get(R.string.msg_all_up_to_date))
@@ -574,6 +621,15 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     fun deleteApp(id: String) {
         val app = store.apps.value.find { it.id == id } ?: return
         store.remove(id)
+        val key = iconKey(app)
+        if (store.apps.value.none { iconKey(it) == key }) {
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) {
+                    customIconStore.resetCustomIcon(key)
+                    deleteMirroredIcon(key)
+                }
+            }
+        }
         _events.trySend(UiEvent.Removed(app))
     }
 
@@ -598,6 +654,16 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch { coordinator.install(appId) }
+    }
+
+    /** Cancels the active download or queued update for [appId]; also reached via the notification. */
+    fun cancelDownload(appId: String) {
+        DownloadRuntime.registry.cancel(appId)
+    }
+
+    /** Cancels the running batch update and removes every queued download item. */
+    fun cancelAllDownloads() {
+        DownloadRuntime.registry.cancelAll()
     }
 
     // ------------------------------------------------------------ bulk add
@@ -784,6 +850,224 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // -------------------------------------------------------------- custom icons
+
+    private fun iconKey(app: TrackedApp): String = CustomIconStore.keyFor(app.packageName, app.url, app.id)
+
+    fun hasCustomIcon(app: TrackedApp): Boolean = customIconStore.hasCustomIcon(iconKey(app))
+
+    /** Saves a user-picked image (PNG/JPEG/WebP...) as the app's custom icon. */
+    fun setCustomIcon(app: TrackedApp, bytes: ByteArray, onResult: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val key = iconKey(app)
+            val ok = withContext(Dispatchers.IO) {
+                val saved = customIconStore.setCustomIcon(key, bytes)
+                if (saved) mirrorIcon(key)
+                saved
+            }
+            showMessage(AppStrings.get(if (ok) R.string.msg_icon_updated else R.string.msg_icon_invalid_image))
+            onResult(ok)
+        }
+    }
+
+    /** Reads an image chosen from the system picker (bounded) and saves it as a custom icon. */
+    fun setCustomIconFromUri(app: TrackedApp, uri: Uri) {
+        viewModelScope.launch {
+            val bytes = withContext(Dispatchers.IO) {
+                runCatching {
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        CustomIconStore.readBoundedBytes(input, CustomIconStore.MAX_INPUT_BYTES)
+                    }
+                }.getOrNull()
+            }
+            if (bytes == null || bytes.isEmpty()) {
+                showMessage(AppStrings.get(R.string.msg_icon_invalid_image))
+                return@launch
+            }
+            val key = iconKey(app)
+            val ok = withContext(Dispatchers.IO) {
+                val saved = customIconStore.setCustomIcon(key, bytes)
+                if (saved) mirrorIcon(key)
+                saved
+            }
+            showMessage(AppStrings.get(if (ok) R.string.msg_icon_updated else R.string.msg_icon_invalid_image))
+        }
+    }
+
+    /** Removes the custom icon so the app falls back to installed / remote icons. */
+    fun resetCustomIcon(app: TrackedApp) {
+        viewModelScope.launch {
+            val key = iconKey(app)
+            withContext(Dispatchers.IO) {
+                customIconStore.resetCustomIcon(key)
+                deleteMirroredIcon(key)
+            }
+            showMessage(AppStrings.get(R.string.msg_icon_reset_done))
+        }
+    }
+
+    // ---- optional SAF folder mirroring (same <key>.user.png naming as ObtainX)
+
+    private fun mirrorTree(): Uri? = customIconStore.mirrorTreeUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+
+    private fun childrenUri(tree: Uri): Uri =
+        DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+
+    private fun treeDocumentUri(tree: Uri): Uri =
+        DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+
+    private fun findMirrorChild(tree: Uri, displayName: String): Uri? {
+        val resolver = getApplication<Application>().contentResolver
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        )
+        resolver.query(childrenUri(tree), projection, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val name = cursor.getString(1) ?: continue
+                if (name == displayName) {
+                    val docId = cursor.getString(0) ?: continue
+                    return DocumentsContract.buildDocumentUriUsingTree(tree, docId)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun mirrorIcon(key: String) {
+        val tree = mirrorTree() ?: return
+        runCatching {
+            val file = customIconStore.iconFile(key) ?: return
+            if (!file.isFile || file.length() <= 0L || file.length() > CustomIconStore.MAX_ICON_ENTRY_BYTES.toLong()) return
+            val bytes = file.readBytes()
+            if (!CustomIconStore.isPngBytes(bytes)) return
+            val resolver = getApplication<Application>().contentResolver
+            val name = "$key${CustomIconStore.ICON_SUFFIX}"
+            findMirrorChild(tree, name)?.let { existing -> runCatching { DocumentsContract.deleteDocument(resolver, existing) } }
+            val doc = DocumentsContract.createDocument(resolver, treeDocumentUri(tree), "image/png", name) ?: return
+            resolver.openOutputStream(doc)?.use { it.write(bytes) }
+        }
+    }
+
+    private fun deleteMirroredIcon(key: String) {
+        val tree = mirrorTree() ?: return
+        runCatching {
+            val name = "$key${CustomIconStore.ICON_SUFFIX}"
+            val existing = findMirrorChild(tree, name) ?: return
+            DocumentsContract.deleteDocument(getApplication<Application>().contentResolver, existing)
+        }
+    }
+
+    /**
+     * Writes icons carried by a backup for keys that belong to a currently tracked app. Must be
+     * called on Dispatchers.IO.
+     */
+    private suspend fun restoreIcons(icons: Map<String, ByteArray>) {
+        if (icons.isEmpty()) return
+        val allowed = store.apps.value.mapTo(HashSet()) { iconKey(it) }
+        for ((key, bytes) in icons) {
+            if (key !in allowed) continue
+            if (customIconStore.setCustomIconPngVerified(key, bytes)) mirrorIcon(key)
+        }
+    }
+
+    /** Mirrors every stored custom icon to the chosen SAF folder (skips unchanged files). */
+    fun exportIconsToTree(uri: Uri, onResult: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                val written = withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    runCatching {
+                        resolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                        )
+                    }
+                    customIconStore.mirrorTreeUri = uri.toString()
+                    var count = 0
+                    for ((key, file) in customIconStore.listCustomIcons()) {
+                        val bytes = runCatching {
+                            if (file.length() in 1..CustomIconStore.MAX_ICON_ENTRY_BYTES.toLong()) file.readBytes() else null
+                        }.getOrNull() ?: continue
+                        if (!CustomIconStore.isPngBytes(bytes)) continue
+                        val name = "$key${CustomIconStore.ICON_SUFFIX}"
+                        val existing = findMirrorChild(uri, name)
+                        if (existing != null) {
+                            val same = runCatching {
+                                resolver.openInputStream(existing)?.use {
+                                    CustomIconStore.readBoundedBytes(it, bytes.size)?.contentEquals(bytes) == true
+                                } ?: false
+                            }.getOrDefault(false)
+                            if (same) continue
+                            runCatching { DocumentsContract.deleteDocument(resolver, existing) }
+                        }
+                        val doc = DocumentsContract.createDocument(resolver, treeDocumentUri(uri), "image/png", name) ?: continue
+                        resolver.openOutputStream(doc)?.use { it.write(bytes) }
+                        count++
+                    }
+                    count
+                }
+                showMessage(AppStrings.get(R.string.msg_icons_mirrored, written))
+                onResult(written)
+            } catch (e: Exception) {
+                showMessage(
+                    AppStrings.get(R.string.msg_export_failed, e.message ?: AppStrings.get(R.string.msg_unknown_error)),
+                )
+                onResult(0)
+            }
+        }
+    }
+
+    /**
+     * Imports `<key>.user.png` files from a SAF folder for currently tracked apps (same naming as
+     * ObtainX's iconsDir). Unknown keys, non-PNG files and byte-identical icons are skipped.
+     */
+    fun importIconsFromTree(uri: Uri, onResult: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            try {
+                val restored = withContext(Dispatchers.IO) {
+                    val resolver = getApplication<Application>().contentResolver
+                    // Import is read-only; only an explicit export may configure mirroring.
+                    val tracked = store.apps.value.mapTo(HashSet()) { iconKey(it) }
+                    var count = 0
+                    val projection = arrayOf(
+                        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                    )
+                    resolver.query(childrenUri(uri), projection, null, null, null)?.use { cursor ->
+                        while (cursor.moveToNext()) {
+                            val name = cursor.getString(1) ?: continue
+                            if (!name.endsWith(CustomIconStore.ICON_SUFFIX)) continue
+                            val key = name.removeSuffix(CustomIconStore.ICON_SUFFIX)
+                            if (!CustomIconStore.isValidKey(key) || key !in tracked) continue
+                            val docId = cursor.getString(0) ?: continue
+                            val docUri = DocumentsContract.buildDocumentUriUsingTree(uri, docId)
+                            val bytes = runCatching {
+                                resolver.openInputStream(docUri)?.use { input ->
+                                    CustomIconStore.readBoundedBytes(input, CustomIconStore.MAX_ICON_ENTRY_BYTES)
+                                }
+                            }.getOrNull() ?: continue
+                            if (!CustomIconStore.isPngBytes(bytes)) continue
+                            val existing = customIconStore.readCustomIconPng(key)
+                            if (existing != null && existing.contentEquals(bytes)) continue
+                            if (customIconStore.setCustomIconPngVerified(key, bytes)) {
+                                count++
+                            }
+                        }
+                    }
+                    count
+                }
+                showMessage(AppStrings.get(R.string.msg_icons_restored, restored))
+                onResult(restored)
+            } catch (e: Exception) {
+                showMessage(
+                    AppStrings.get(R.string.msg_import_failed, e.message ?: AppStrings.get(R.string.msg_invalid_backup_file)),
+                )
+                onResult(0)
+            }
+        }
+    }
+
     // -------------------------------------------------------------- backup
 
     private fun applyImportedSettings(parsed: Settings) {
@@ -802,20 +1086,50 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         _messages.tryEmit(text)
     }
 
-    suspend fun inspectBackup(text: String): BackupPreview = withContext(Dispatchers.Default) {
-        val decoded = BackupCodec.decode(text, apps.value)
+    suspend fun inspectBackup(text: String): BackupPreview = inspectBackup(BackupInput.JsonText(text))
+
+    /** Decodes a backup for checkbox selection without modifying the store. */
+    suspend fun inspectBackup(input: BackupInput): BackupPreview = withContext(Dispatchers.Default) {
+        val parsed: Pair<String, Map<String, ByteArray>> = when (input) {
+            is BackupInput.JsonText -> input.text to emptyMap()
+            is BackupInput.FileBytes -> if (IconBackupZip.isZipBytes(input.bytes)) {
+                val zip = IconBackupZip.decodeZip(input.bytes)
+                zip.json to zip.icons
+            } else {
+                String(input.bytes, Charsets.UTF_8) to emptyMap()
+            }
+        }
+        val decoded = BackupCodec.decode(parsed.first, apps.value)
         val existing = apps.value.mapTo(HashSet()) { normalizeBulkSource(it.url) }
         BackupPreview(
             apps = decoded.apps,
             settings = decoded.settings,
             duplicates = decoded.apps.map { normalizeBulkSource(it.url) }
                 .filter { it.isNotEmpty() && it in existing }.toSet(),
+            customIcons = parsed.second,
         )
     }
 
     fun importSelectedBackup(selected: List<TrackedApp>, settings: Settings?, onResult: (Int) -> Unit) {
+        importSelectedBackup(selected, settings, emptyMap(), onResult)
+    }
+
+    /** Merge-imports [selected]; icons from the backup are written for tracked apps (nothing is deleted). */
+    fun importSelectedBackup(
+        selected: List<TrackedApp>,
+        settings: Settings?,
+        customIcons: Map<String, ByteArray>,
+        onResult: (Int) -> Unit,
+    ) {
         viewModelScope.launch {
-            val count = withContext(Dispatchers.IO) { store.appendUnique(selected) }
+            val count = withContext(Dispatchers.IO) {
+                val appended = store.appendUnique(selected)
+                if (customIcons.isNotEmpty()) {
+                    val keys = selected.mapTo(HashSet(), ::iconKey)
+                    restoreIcons(customIcons.filterKeys { it in keys })
+                }
+                appended
+            }
             if (settings != null) applyImportedSettings(settings)
             refreshInstalledVersions()
             onResult(count)
@@ -824,27 +1138,71 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Restore semantics: clear current apps first, then import the decoded backup. */
     fun restoreBackup(text: String, onResult: (Int, String?) -> Unit) {
+        restoreBackup(BackupInput.JsonText(text), onResult)
+    }
+
+    /**
+     * Restore semantics: everything is parsed before the store is touched. A ZIP backup replaces
+     * the custom icon set (for apps present after the restore); a JSON backup leaves icons alone.
+     */
+    fun restoreBackup(input: BackupInput, onResult: (Int, String?) -> Unit) {
         viewModelScope.launch {
             try {
-                val decoded = withContext(Dispatchers.Default) { BackupCodec.decode(text, emptyList()) }
+                val parsed = withContext(Dispatchers.Default) {
+                    when (input) {
+                        is BackupInput.JsonText -> ParsedRestore(
+                            BackupCodec.decode(input.text, emptyList()),
+                            emptyMap(),
+                            replaceIcons = false,
+                        )
+                        is BackupInput.FileBytes -> if (IconBackupZip.isZipBytes(input.bytes)) {
+                            val zip = IconBackupZip.decodeZip(input.bytes)
+                            ParsedRestore(BackupCodec.decode(zip.json, emptyList()), zip.icons, replaceIcons = true)
+                        } else {
+                            ParsedRestore(
+                                BackupCodec.decode(String(input.bytes, Charsets.UTF_8), emptyList()),
+                                emptyMap(),
+                                replaceIcons = false,
+                            )
+                        }
+                    }
+                }
                 withContext(Dispatchers.IO) {
                     store.apps.value.forEach { store.remove(it.id) }
-                    store.appendUnique(decoded.apps)
+                    store.appendUnique(parsed.decoded.apps)
+                    if (parsed.replaceIcons) {
+                        customIconStore.clearAll()
+                        restoreIcons(parsed.icons)
+                    }
                 }
-                decoded.settings?.let(::applyImportedSettings)
+                parsed.decoded.settings?.let(::applyImportedSettings)
                 _lastReleases.value = emptyMap()
                 refreshInstalledVersions()
-                onResult(decoded.apps.size, null)
+                onResult(parsed.decoded.apps.size, null)
             } catch (e: Exception) {
                 onResult(0, e.message ?: AppStrings.get(R.string.msg_invalid_backup_file))
             }
         }
     }
 
-    private suspend fun importBackup(text: String): Int {
-        val decoded = withContext(Dispatchers.Default) { BackupCodec.decode(text, apps.value) }
-        val count = withContext(Dispatchers.IO) { store.appendUnique(decoded.apps) }
-        decoded.settings?.let(::applyImportedSettings)
+    private suspend fun importBackup(input: BackupInput): Int {
+        val parsed: Pair<BackupCodec.Decoded, Map<String, ByteArray>> = withContext(Dispatchers.Default) {
+            when (input) {
+                is BackupInput.JsonText -> BackupCodec.decode(input.text, apps.value) to emptyMap()
+                is BackupInput.FileBytes -> if (IconBackupZip.isZipBytes(input.bytes)) {
+                    val zip = IconBackupZip.decodeZip(input.bytes)
+                    BackupCodec.decode(zip.json, apps.value) to zip.icons
+                } else {
+                    BackupCodec.decode(String(input.bytes, Charsets.UTF_8), apps.value) to emptyMap()
+                }
+            }
+        }
+        val count = withContext(Dispatchers.IO) {
+            val appended = store.appendUnique(parsed.first.apps)
+            if (parsed.second.isNotEmpty()) restoreIcons(parsed.second)
+            appended
+        }
+        parsed.first.settings?.let(::applyImportedSettings)
         refreshInstalledVersions()
         return count
     }
@@ -867,15 +1225,44 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Exports a self-contained ZIP backup: backup.json + icons/<key>.user.png. */
+    fun exportBackupZip(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val json = BackupCodec.encode(apps.value, settings.value)
+                    val icons = HashMap<String, ByteArray>()
+                    for ((key, file) in customIconStore.listCustomIcons()) {
+                        val bytes = runCatching {
+                            if (file.length() in 1..CustomIconStore.MAX_ICON_ENTRY_BYTES.toLong()) file.readBytes() else null
+                        }.getOrNull() ?: continue
+                        if (CustomIconStore.isPngBytes(bytes)) icons[key] = bytes
+                    }
+                    val archive = IconBackupZip.encodeZip(json, icons)
+                    val out = getApplication<Application>().contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException(AppStrings.get(R.string.msg_cannot_open_file))
+                    out.use { it.write(archive) }
+                }
+                _messages.tryEmit(AppStrings.get(R.string.msg_backup_exported, store.apps.value.size))
+            } catch (e: Exception) {
+                _messages.tryEmit(
+                    AppStrings.get(R.string.msg_export_failed, e.message ?: AppStrings.get(R.string.msg_unknown_error)),
+                )
+            }
+        }
+    }
+
+    /** Imports a `.json` or `.zip` backup file chosen from the system file picker. */
     fun importBackupFrom(uri: Uri) {
         viewModelScope.launch {
             try {
-                val text = withContext(Dispatchers.IO) {
+                val bytes = withContext(Dispatchers.IO) {
                     val input = getApplication<Application>().contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException(AppStrings.get(R.string.msg_cannot_open_file))
-                    input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    input.use { CustomIconStore.readBoundedBytes(it, MAX_BACKUP_INPUT_BYTES) }
+                        ?: throw IllegalStateException(AppStrings.get(R.string.msg_invalid_backup_file))
                 }
-                val count = importBackup(text)
+                val count = importBackup(BackupInput.FileBytes(bytes))
                 _messages.tryEmit(
                     if (count > 0) {
                         AppStrings.get(R.string.msg_imported, count)

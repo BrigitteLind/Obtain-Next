@@ -1,5 +1,7 @@
 package dev.bikram.obtainnext.ui
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -74,7 +76,36 @@ fun AppDetailContent(
     busy: Boolean,
     rootActive: Boolean,
     bottomPadding: Dp,
-    onBack: () -> Unit,
+    onBack: (() -> Unit)?,
+) {
+    val settings by vm.settings.collectAsState()
+    val icon = rememberEffectiveAppIcon(state.app)
+    AppPageIconTheme(enabled = settings.matchAppIconColors, iconBitmap = icon) {
+        AppDetailContentBody(
+            vm = vm,
+            state = state,
+            checking = checking,
+            downloading = downloading,
+            progress = progress,
+            busy = busy,
+            rootActive = rootActive,
+            bottomPadding = bottomPadding,
+            onBack = onBack,
+        )
+    }
+}
+
+@Composable
+private fun AppDetailContentBody(
+    vm: ObtainXViewModel,
+    state: AppUiState,
+    checking: Boolean,
+    downloading: Boolean,
+    progress: Float?,
+    busy: Boolean,
+    rootActive: Boolean,
+    bottomPadding: Dp,
+    onBack: (() -> Unit)?,
 ) {
     val app = state.app
     val installedVersion = state.installedVersion
@@ -87,7 +118,17 @@ fun AppDetailContent(
     var showSignature by remember { mutableStateOf(false) }
     val healthReports by vm.healthReports.collectAsState()
     val settings by vm.settings.collectAsState()
+    val activeDownloads by vm.activeDownloads.collectAsState()
+    val customIconVersions by vm.customIconVersions.collectAsState()
+    val hasCustomIcon = remember(app.packageName, app.url, app.id, customIconVersions) {
+        vm.hasCustomIcon(app)
+    }
+    val iconPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri -> if (uri != null) vm.setCustomIconFromUri(app, uri) }
     val health = healthReports[app.id]
+    // busyInstalling is reserved at enqueue time, so a queued item is "busy" too.
+    val queued = activeDownloads.contains(app.id) && !downloading
 
     val subtitle = when {
         installedVersion != null ->
@@ -110,7 +151,7 @@ fun AppDetailContent(
                         title = app.name,
                         subtitle = subtitle,
                         scrollBehavior = scrollBehavior,
-                        navigationIcon = { BackNavigationIcon(onClick = onBack) },
+                        navigationIcon = { if (onBack != null) BackNavigationIcon(onClick = onBack) },
                         actions = {
                             TopBarIconButton(
                                 onClick = { vm.refreshApp(app.id) },
@@ -270,21 +311,44 @@ fun AppDetailContent(
                         Spacer(Modifier.height(12.dp))
 
                         when {
-                            downloading -> {
-                                Text(
-                                    text = if (progress != null) {
-                                        stringResource(R.string.downloading_progress, (progress * 100).toInt())
-                                    } else {
-                                        stringResource(R.string.downloading)
-                                    },
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = colors.primary,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(
-                                    progress = progress ?: 0f,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                            downloading || queued -> {
+                                if (downloading) {
+                                    Text(
+                                        text = if (progress != null) {
+                                            stringResource(R.string.downloading_progress, (progress * 100).toInt())
+                                        } else {
+                                            stringResource(R.string.downloading)
+                                        },
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = colors.primary,
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                    LinearProgressIndicator(
+                                        progress = progress ?: 0f,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    Text(
+                                        text = stringResource(R.string.download_queued),
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = colors.primary,
+                                    )
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TextButton(
+                                        text = stringResource(R.string.common_cancel),
+                                        onClick = { vm.cancelDownload(app.id) },
+                                        textStyle = MiuixTheme.textStyles.footnote1,
+                                    )
+                                    if (activeDownloads.isNotEmpty()) {
+                                        TextButton(
+                                            text = stringResource(R.string.cancel_download_queue),
+                                            onClick = { vm.cancelAllDownloads() },
+                                            textStyle = MiuixTheme.textStyles.footnote1,
+                                        )
+                                    }
+                                }
                             }
 
                             busy -> {
@@ -546,6 +610,21 @@ fun AppDetailContent(
                                 title = stringResource(R.string.signature_trusted_hashes),
                                 summary = app.allowedSigningCertHashes ?: stringResource(R.string.none),
                                 onClick = { showSignature = true },
+                            )
+                        },
+                        CardItem("change_icon") {
+                            ArrowPreference(
+                                title = stringResource(R.string.action_change_icon),
+                                summary = stringResource(R.string.action_change_icon_summary),
+                                onClick = { iconPicker.launch("image/*") },
+                            )
+                        },
+                        CardItem("reset_icon") {
+                            ArrowPreference(
+                                title = stringResource(R.string.action_reset_icon),
+                                summary = stringResource(R.string.action_reset_icon_summary),
+                                onClick = { vm.resetCustomIcon(app) },
+                                enabled = hasCustomIcon,
                             )
                         },
                         CardItem("edit") {

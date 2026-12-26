@@ -1,0 +1,4 @@
+<resources>
+    <string name="tablet_select_app_hint">Select an app on the left to view details</string>
+    <string name="tablet_no_apps_hint">Add an app to get started</string>
+</resources>

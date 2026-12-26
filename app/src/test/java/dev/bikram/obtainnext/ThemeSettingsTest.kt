@@ -98,4 +98,33 @@ class ThemeSettingsTest {
         assertEquals(0, defaults.themeMode)
         assertTrue(AppStore.settingsFromJson(JSONObject()).themeMode == 0)
     }
+
+    @Test
+    fun matchAppIconColorsDefaultsOffAndRoundTripsLocallyAndInBackups() {
+        // Off by default and for backups written before this flag existed.
+        assertFalse(Settings().matchAppIconColors)
+        assertFalse(AppStore.settingsFromJson(JSONObject()).matchAppIconColors)
+        assertFalse(AppStore.settingsFromJson(JSONObject("""{"themeMode":1}""")).matchAppIconColors)
+        assertFalse(AppStore.settingsFromJson(JSONObject("""{"matchAppIconColors":"yes"}""")).matchAppIconColors)
+        val legacyBackup = """{"apps":[],"settings":{"themeMode":1,"cardCompact":true}}"""
+        assertFalse(BackupCodec.decode(legacyBackup, emptyList()).settings!!.matchAppIconColors)
+
+        // Local settings JSON keeps the flag.
+        val on = Settings(themeMode = 2, cardCompact = true, matchAppIconColors = true)
+        val json = AppStore.settingsToJson(on)
+        assertTrue(json.getBoolean("matchAppIconColors"))
+        assertTrue(AppStore.settingsFromJson(json).matchAppIconColors)
+        assertEquals(on, AppStore.settingsFromJson(json))
+
+        // Portable backups keep the flag too.
+        val encoded = BackupCodec.encode(emptyList(), on)
+        assertTrue(JSONObject(encoded).getJSONObject("settings").getBoolean("matchAppIconColors"))
+        assertTrue(BackupCodec.decode(encoded, emptyList()).settings!!.matchAppIconColors)
+
+        // Turning it off round-trips as false.
+        val off = Settings(matchAppIconColors = false)
+        val offJson = AppStore.settingsToJson(off)
+        assertFalse(offJson.getBoolean("matchAppIconColors"))
+        assertFalse(AppStore.settingsFromJson(offJson).matchAppIconColors)
+    }
 }

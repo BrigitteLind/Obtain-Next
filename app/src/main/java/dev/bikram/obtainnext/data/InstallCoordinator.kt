@@ -5,7 +5,10 @@ import androidx.annotation.StringRes
 import dev.bikram.obtainnext.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -23,6 +26,7 @@ class InstallCoordinator(
     private val onEvent: (InstallEvent) -> Unit,
     private val onMessage: (String) -> Unit,
     private val requestPermission: (String) -> Unit,
+    private val registry: DownloadRegistry = DownloadRuntime.registry,
 ) {
     private val queue = InstallQueue(busyInstalling)
     private val permission = InstallPermission()
@@ -34,29 +38,64 @@ class InstallCoordinator(
     suspend fun install(appId: String, batch: InstallBatch = InstallBatch()): InstallEvent {
         val target = find(appId)
         val denialsAtEnqueue = permission.denials
-        return queue.run(appId) {
-            // A denial also covers individual requests already queued behind that dialog.
-            val mayPrompt = !batch.permissionDeclined && denialsAtEnqueue == permission.denials
-            if (!mayPrompt) batch.permissionDeclined = true
-            val result = try {
-                when {
-                    target == null || !target.matches(find(appId)) -> stale(appId)
-                    target.latestApkUrl.isNullOrBlank() -> failed(appId, R.string.msg_no_apk_link)
-                    !mayPrompt && installMethod() == InstallMethod.SYSTEM && !installer.canInstall() ->
-                        failed(appId, R.string.install_permission_denied)
-                    else -> downloadAndInstall(target, batch)
+        // Each request gets its own child job. Cancelling a queued item (or the active item of a
+        // batch) must not cancel the caller's batch loop or unrelated installs.
+        var token: DownloadToken? = null
+        val result: InstallEvent? = try {
+            coroutineScope {
+                val current = registry.register(appId, currentCoroutineContext().job)
+                token = current
+                try {
+                    queue.run(appId) {
+                        // Double check after acquiring the install mutex: a queued item may have
+                        // been cancelled while it was waiting, and must not start a download.
+                        if (current.cancelled || (batch.isBatch && registry.isBatchStopped())) {
+                            return@run InstallEvent.Cancelled(appId)
+                        }
+                        // A denial also covers individual requests already queued behind that dialog.
+                        val mayPrompt = !batch.permissionDeclined && denialsAtEnqueue == permission.denials
+                        if (!mayPrompt) batch.permissionDeclined = true
+                        try {
+                            when {
+                                target == null || !target.matches(find(appId)) -> stale(appId)
+                                target.latestApkUrl.isNullOrBlank() -> failed(appId, R.string.msg_no_apk_link)
+                                !mayPrompt && installMethod() == InstallMethod.SYSTEM && !installer.canInstall() ->
+                                    failed(appId, R.string.install_permission_denied)
+                                else -> downloadAndInstall(target, batch, current)
+                            }
+                        } catch (e: CancellationException) {
+                            if (e is DownloadCancelledException || current.cancelled) {
+                                InstallEvent.Cancelled(appId)
+                            } else {
+                                throw e
+                            }
+                        } catch (e: Exception) {
+                            if (current.cancelled) {
+                                InstallEvent.Cancelled(appId)
+                            } else {
+                                InstallEvent.Failed(appId, e.message ?: AppStrings.get(R.string.msg_unknown_error))
+                            }
+                        }
+                    }
+                } finally {
+                    // Only removes this token; a quick retry that already registered a new token survives.
+                    registry.finish(appId, current)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                InstallEvent.Failed(appId, e.message ?: AppStrings.get(R.string.msg_unknown_error))
             }
-            onEvent(result)
-            result
-        } ?: failed(appId, R.string.install_already_queued).also(onEvent)
+        } catch (e: CancellationException) {
+            // Cancelling this request's child scope must not escape into the caller's batch loop.
+            if (token?.cancelled == true) InstallEvent.Cancelled(appId) else throw e
+        }
+        val event = result ?: failed(appId, R.string.install_already_queued)
+        onEvent(event)
+        return event
     }
 
-    private suspend fun downloadAndInstall(app: TrackedApp, batch: InstallBatch): InstallEvent {
+    private suspend fun downloadAndInstall(
+        app: TrackedApp,
+        batch: InstallBatch,
+        token: DownloadToken,
+    ): InstallEvent {
         var downloaded = false
         return try {
             installer.withDownload(app) { file ->
@@ -70,6 +109,10 @@ class InstallCoordinator(
                 }
                 verifySignature(app, file, archive.packageName)?.let { return@withDownload it }
                 val version = cleanTextOrNull(archive.versionName) ?: cleanTextOrNull(app.latestVersion).orEmpty()
+                // Download is complete: from here on the APK is being installed and must not be
+                // interpreted as a cancelled download, even if the cancel action arrives late.
+                token.throwIfCancelled()
+                if (!registry.finishDownload(app.id, token)) throw DownloadCancelledException()
                 val event = installDownloaded(app, version, file, batch)
                 if (event is InstallEvent.Success || event is InstallEvent.HandedOff) {
                     store.update(app.id) { it.copy(packageName = archive.packageName) }

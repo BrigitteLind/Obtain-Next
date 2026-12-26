@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Download cancellation (kept in a dedicated file to avoid conflicts in strings.xml). -->
+    <string name="cancel_download">Cancel download</string>
+    <string name="cancel_download_queue">Cancel update queue</string>
+    <string name="msg_download_cancelled">Download cancelled</string>
+    <string name="download_queued">Queued for download</string>
+    <string name="channel_downloads_name">App downloads</string>
+    <string name="channel_downloads_description">Shows ongoing app downloads with a cancel action</string>
+    <string name="notif_downloading_title">Downloading %1$s</string>
+</resources>

@@ -1,6 +1,9 @@
 package dev.bikram.obtainnext.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,10 +75,12 @@ fun AppListContent(
     bottomPadding: Dp,
     onOpenDetail: (String) -> Unit,
     onGoAdd: () -> Unit,
+    selectedAppId: String? = null,
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val healthReports by vm.healthReports.collectAsState()
+    val activeDownloads by vm.activeDownloads.collectAsState()
     var attentionOnly by rememberSaveable { mutableStateOf(false) }
     val visibleStates = remember(states, healthReports, attentionOnly) {
         states.filter { state ->
@@ -146,6 +151,12 @@ fun AppListContent(
                                     enabled = updateCount > 0 && !refreshing,
                                     tint = if (updateCount > 0 && !refreshing) colors.primary else colors.onSurface,
                                 )
+                                TopBarIconButton(
+                                    onClick = { vm.cancelAllDownloads() },
+                                    icon = AppSymbols.Close1,
+                                    contentDescription = stringResource(R.string.cancel_download_queue),
+                                    enabled = activeDownloads.isNotEmpty(),
+                                )
                             },
                         )
                     }
@@ -214,12 +225,18 @@ fun AppListContent(
                                 items(visibleStates, key = { it.app.id }) { state ->
                                     AppCard(
                                         state = state,
+                                        selected = state.app.id == selectedAppId,
                                         compact = cardCompact,
                                         downloading = downloading.contains(state.app.id),
+                                        // busyInstalling is reserved at enqueue time, so a queued
+                                        // item is "busy" too; queued only excludes active transfer.
+                                        queued = activeDownloads.contains(state.app.id) &&
+                                            !downloading.contains(state.app.id),
                                         progress = progress[state.app.id],
                                         busy = busyInstalling.contains(state.app.id),
                                         health = healthReports[state.app.id],
                                         onClick = { onOpenDetail(state.app.id) },
+                                        onCancelDownload = { vm.cancelDownload(state.app.id) },
                                         onAction = {
                                             when (state.status) {
                                                 UpdateStatus.UPDATE_AVAILABLE, UpdateStatus.NOT_INSTALLED ->
@@ -433,13 +450,16 @@ private fun EmptyState(onGoAdd: () -> Unit) {
 
 @Composable
 private fun AppCard(
+    selected: Boolean,
     state: AppUiState,
     compact: Boolean,
     downloading: Boolean,
+    queued: Boolean,
     progress: Float?,
     busy: Boolean,
     health: UpdateHealthReport?,
     onClick: () -> Unit,
+    onCancelDownload: () -> Unit,
     onAction: () -> Unit,
 ) {
     val app = state.app
@@ -454,6 +474,10 @@ private fun AppCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (selected) Modifier.background(colors.primary.copy(alpha = 0.15f))
+                        .semantics { this.selected = true } else Modifier,
+                )
                 .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -536,6 +560,14 @@ private fun AppCard(
                         )
                     }
 
+                    queued -> {
+                        Text(
+                            text = stringResource(R.string.download_queued),
+                            style = MiuixTheme.textStyles.footnote1,
+                            color = colors.primary,
+                        )
+                    }
+
                     busy -> {
                         Text(
                             text = stringResource(R.string.installing),
@@ -603,9 +635,28 @@ private fun AppCard(
             Spacer(Modifier.width(10.dp))
 
             when {
-                downloading || busy -> {
+                downloading || queued -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (downloading) {
+                            Text(
+                                text = "${((progress ?: 0f) * 100).toInt()}%",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = colors.primary,
+                            )
+                        }
+                        TextButton(
+                            text = stringResource(R.string.common_cancel),
+                            onClick = onCancelDownload,
+                            minHeight = 34.dp,
+                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            textStyle = MiuixTheme.textStyles.footnote1,
+                        )
+                    }
+                }
+
+                busy -> {
                     Text(
-                        text = if (busy && !downloading) "…" else "${((progress ?: 0f) * 100).toInt()}%",
+                        text = "…",
                         style = MiuixTheme.textStyles.footnote1,
                         color = colors.primary,
                     )

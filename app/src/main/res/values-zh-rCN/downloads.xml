@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 取消下载（独立文件，避免与 strings.xml 并行编辑冲突）。common_cancel 复用 strings.xml。 -->
+    <string name="cancel_download">取消下载</string>
+    <string name="cancel_download_queue">取消更新队列</string>
+    <string name="msg_download_cancelled">下载已取消</string>
+    <string name="download_queued">排队等待下载</string>
+    <string name="channel_downloads_name">应用下载</string>
+    <string name="channel_downloads_description">显示正在下载的应用及取消操作</string>
+    <string name="notif_downloading_title">正在下载 %1$s</string>
+</resources>

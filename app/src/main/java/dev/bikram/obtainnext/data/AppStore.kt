@@ -229,6 +229,7 @@ class AppStore private constructor(context: Context) {
             put("topBarExpandable", s.topBarExpandable)
             put("cardCompact", s.cardCompact)
             put("minUpdateAgeDays", s.minUpdateAgeDays)
+            put("matchAppIconColors", s.matchAppIconColors)
         }
 
         /** Maps legacy Monet theme modes (3/4/5) to follow-system/light/dark and drops unknown values. */
@@ -264,6 +265,7 @@ class AppStore private constructor(context: Context) {
                 topBarExpandable = o.optBoolean("topBarExpandable", true),
                 cardCompact = o.optBoolean("cardCompact", false),
                 minUpdateAgeDays = o.optInt("minUpdateAgeDays", 0).coerceAtLeast(0),
+                matchAppIconColors = o.optBoolean("matchAppIconColors", false),
             )
         }
     }

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 自定义图标：选择、重置与提示 -->
+    <string name="action_change_icon">更改应用图标</string>
+    <string name="action_change_icon_summary">从相册或文件中选择一张图片</string>
+    <string name="action_reset_icon">恢复默认图标</string>
+    <string name="action_reset_icon_summary">恢复使用已安装应用或远程图标</string>
+    <string name="msg_icon_updated">应用图标已更新</string>
+    <string name="msg_icon_reset_done">已恢复默认图标</string>
+    <string name="msg_icon_invalid_image">无法读取该图片，请选择有效的 PNG、JPG 或 WebP 图片。</string>
+
+    <!-- 图标备份：自包含 ZIP 与 SAF 文件夹镜像 -->
+    <string name="section_custom_icons">应用图标</string>
+    <string name="export_full_backup_zip">导出含图标备份 (.zip)</string>
+    <string name="import_icons_from_folder">从文件夹恢复图标</string>
+    <string name="import_icons_from_folder_summary">重新应用此前镜像到文件夹中的自定义图标</string>
+    <string name="export_icons_to_folder">镜像图标到文件夹</string>
+    <string name="export_icons_to_folder_summary">将每个自定义图标按 &lt;包名&gt;.user.png 复制到你选择的文件夹</string>
+    <string name="msg_icons_restored">已恢复 %1$d 个自定义图标</string>
+    <string name="msg_icons_mirrored">已向文件夹导出 %1$d 个图标</string>
+
+    <!-- 外观：按应用图标配色 -->
+    <string name="pref_match_app_icon_colors">跟随应用图标着色</string>
+    <string name="pref_match_app_icon_colors_summary">提取应用图标配色并应用到详情页局部主题（不影响列表与全局主题）</string>
+</resources>

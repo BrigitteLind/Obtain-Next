@@ -34,7 +34,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bikram.obtainnext.ObtainXViewModel
 import dev.bikram.obtainnext.BackupPreview
+import dev.bikram.obtainnext.BackupInput
 import dev.bikram.obtainnext.R
+import dev.bikram.obtainnext.data.CustomIconStore
 import dev.bikram.obtainnext.data.Settings
 import dev.bikram.obtainnext.data.normalizeBulkSource
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +60,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Upper bound for a backup file read from a user-picked document (JSON or ZIP). */
+private const val MAX_BACKUP_DOCUMENT_BYTES = 64 * 1024 * 1024
+
 @Composable
 fun BackupContent(
     vm: ObtainXViewModel,
@@ -74,17 +79,18 @@ fun BackupContent(
     var pendingPreview by remember { mutableStateOf<BackupPreview?>(null) }
     var selectedIds by remember { mutableStateOf(emptySet<String>()) }
     var importSettings by remember { mutableStateOf(true) }
-    var restoreText by remember { mutableStateOf<String?>(null) }
+    var restoreInput by remember { mutableStateOf<BackupInput?>(null) }
 
-    fun readBackup(uri: Uri, onRead: suspend (String) -> Unit) {
+    fun readBackup(uri: Uri, onRead: suspend (ByteArray) -> Unit) {
         scope.launch {
             try {
-                val text = withContext(Dispatchers.IO) {
+                val bytes = withContext(Dispatchers.IO) {
                     val input = context.contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException(context.getString(R.string.msg_cannot_open_file))
-                    input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    input.use { CustomIconStore.readBoundedBytes(it, MAX_BACKUP_DOCUMENT_BYTES) }
+                        ?: throw IllegalStateException(context.getString(R.string.msg_invalid_backup_file))
                 }
-                onRead(text)
+                onRead(bytes)
             } catch (e: Exception) {
                 vm.showMessage(
                     context.getString(
@@ -97,6 +103,10 @@ fun BackupContent(
     }
 
     val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri -> if (uri != null) vm.exportBackupZip(uri) }
+
+    val jsonExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
     ) { uri -> if (uri != null) vm.exportBackup(uri) }
 
@@ -104,8 +114,8 @@ fun BackupContent(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            readBackup(uri) { text ->
-                val preview = vm.inspectBackup(text)
+            readBackup(uri) { bytes ->
+                val preview = vm.inspectBackup(BackupInput.FileBytes(bytes))
                 selectedIds = preview.apps
                     .filter { normalizeBulkSource(it.url) !in preview.duplicates }
                     .mapTo(HashSet()) { it.id }
@@ -117,7 +127,15 @@ fun BackupContent(
 
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) readBackup(uri) { text -> restoreText = text } }
+    ) { uri -> if (uri != null) readBackup(uri) { bytes -> restoreInput = BackupInput.FileBytes(bytes) } }
+
+    val treeExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) vm.exportIconsToTree(uri) }
+
+    val treeImportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> if (uri != null) vm.importIconsFromTree(uri) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -179,11 +197,21 @@ fun BackupContent(
                 items = listOf(
                     CardItem("export") {
                         ArrowPreference(
+                            title = stringResource(R.string.export_full_backup_zip),
+                            summary = stringResource(R.string.export_backup_summary),
+                            onClick = {
+                                val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                                exportLauncher.launch("obtain-next-backup-$stamp.zip")
+                            },
+                        )
+                    },
+                    CardItem("export_json") {
+                        ArrowPreference(
                             title = stringResource(R.string.export_backup_title),
                             summary = stringResource(R.string.export_backup_summary),
                             onClick = {
                                 val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                                exportLauncher.launch("obtain-next-backup-$stamp.json")
+                                jsonExportLauncher.launch("obtain-next-backup-$stamp.json")
                             },
                         )
                     },
@@ -192,7 +220,9 @@ fun BackupContent(
                             title = stringResource(R.string.import_backup_title),
                             summary = stringResource(R.string.import_backup_summary),
                             onClick = {
-                                importLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                importLauncher.launch(
+                                    arrayOf("application/json", "application/zip", "text/plain", "*/*"),
+                                )
                             },
                         )
                     },
@@ -201,8 +231,34 @@ fun BackupContent(
                             title = stringResource(R.string.restore_title),
                             summary = stringResource(R.string.restore_summary),
                             onClick = {
-                                restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                                restoreLauncher.launch(
+                                    arrayOf("application/json", "application/zip", "text/plain", "*/*"),
+                                )
                             },
+                        )
+                    },
+                ),
+            )
+
+            // --------------------------------------------------------- app icons
+            item(key = "icon_backup_title") {
+                SmallTitle(text = stringResource(R.string.section_custom_icons))
+            }
+            groupedCardItems(
+                keyPrefix = "icon_backup_actions",
+                items = listOf(
+                    CardItem("export_icons_to_folder") {
+                        ArrowPreference(
+                            title = stringResource(R.string.export_icons_to_folder),
+                            summary = stringResource(R.string.export_icons_to_folder_summary),
+                            onClick = { treeExportLauncher.launch(null) },
+                        )
+                    },
+                    CardItem("import_icons_from_folder") {
+                        ArrowPreference(
+                            title = stringResource(R.string.import_icons_from_folder),
+                            summary = stringResource(R.string.import_icons_from_folder_summary),
+                            onClick = { treeImportLauncher.launch(null) },
                         )
                     },
                 ),
@@ -386,7 +442,11 @@ fun BackupContent(
                             if (chosen.isEmpty()) {
                                 vm.showMessage(context.getString(R.string.import_msg_nothing_selected))
                             } else {
-                                vm.importSelectedBackup(chosen, if (importSettings) preview.settings else null) { count ->
+                                vm.importSelectedBackup(
+                                    chosen,
+                                    if (importSettings) preview.settings else null,
+                                    preview.customIcons,
+                                ) { count ->
                                     vm.showMessage(context.getString(R.string.msg_imported, count))
                                 }
                                 pendingPreview = null
@@ -400,13 +460,13 @@ fun BackupContent(
         }
     }
 
-    val pendingRestore = restoreText
+    val pendingRestore = restoreInput
     GlassDialog(
         show = pendingRestore != null,
         backdrop = LocalPageBackdrop.current,
         title = stringResource(R.string.restore_title),
         summary = stringResource(R.string.restore_summary),
-        onDismissRequest = { restoreText = null },
+        onDismissRequest = { restoreInput = null },
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -414,16 +474,16 @@ fun BackupContent(
         ) {
             GlassDialogTextButton(
                 text = stringResource(R.string.common_cancel),
-                onClick = { restoreText = null },
+                onClick = { restoreInput = null },
                 modifier = Modifier.weight(1f),
             )
             GlassDialogTextButton(
                 text = stringResource(R.string.restore_action),
                 onClick = {
-                    val text = pendingRestore
-                    restoreText = null
-                    if (text != null) {
-                        vm.restoreBackup(text) { count, error ->
+                    val input = pendingRestore
+                    restoreInput = null
+                    if (input != null) {
+                        vm.restoreBackup(input) { count, error ->
                             vm.showMessage(
                                 error ?: context.getString(R.string.restore_msg_done, count),
                             )

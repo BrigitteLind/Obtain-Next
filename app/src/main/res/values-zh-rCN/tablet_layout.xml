@@ -1,0 +1,4 @@
+<resources>
+    <string name="tablet_select_app_hint">在左侧选择应用以查看详情</string>
+    <string name="tablet_no_apps_hint">添加应用后即可在此查看详情</string>
+</resources>

@@ -122,6 +122,8 @@ data class Settings(
     val cardCompact: Boolean = false,
     /** Minimum age in days before a newly published release may be offered as an update. */
     val minUpdateAgeDays: Int = 0,
+    /** Appearance: locally tint an app's detail page from the colors of its icon. */
+    val matchAppIconColors: Boolean = false,
 )
 
 /** Supported APK installation backends. */
