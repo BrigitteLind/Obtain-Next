@@ -8,6 +8,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+internal fun JSONObject.intOrNull(key: String): Int? = when (val value = opt(key)) {
+    is Number -> value.toInt()
+    is String -> value.toIntOrNull()
+    else -> null
+}
+
+internal fun JSONObject.stringListOrEmpty(key: String): List<String> =
+    (opt(key) as? JSONArray)?.let { arr ->
+        (0 until arr.length()).mapNotNull { i ->
+            (arr.opt(i) as? String)?.let { cleanTextOrNull(it) }
+        }
+    } ?: emptyList()
+
 /** JSON-backed persistence for tracked apps and settings. */
 class AppStore private constructor(context: Context) {
 
@@ -129,13 +142,31 @@ class AppStore private constructor(context: Context) {
             put("addedAt", a.addedAt)
             put("lastCheckedAt", a.lastCheckedAt ?: JSONObject.NULL)
             put("lastError", a.lastError ?: JSONObject.NULL)
+            put("trackOnly", a.trackOnly)
+            put("onDemandOnly", a.onDemandOnly)
+            put("allowedSigningCertHashes", a.allowedSigningCertHashes ?: JSONObject.NULL)
+            put("minUpdateAgeDays", a.minUpdateAgeDays ?: JSONObject.NULL)
+            put("versionSource", a.versionSource ?: JSONObject.NULL)
+            put("installedVersionMatch", a.installedVersionMatch ?: JSONObject.NULL)
+            put("apkFilterInvert", a.apkFilterInvert)
+            put("fallbackToOlderReleases", a.fallbackToOlderReleases)
+            put("consecutiveFailedChecks", a.consecutiveFailedChecks)
+            put("latestVersionChangedAt", a.latestVersionChangedAt ?: JSONObject.NULL)
+            put("lastSuccessAt", a.lastSuccessAt ?: JSONObject.NULL)
+            put("updateHealthDismissedVersion", a.updateHealthDismissedVersion ?: JSONObject.NULL)
+            put("availableApkUrls", JSONArray().apply { a.availableApkUrls.forEach { put(it) } })
+            put("preferredApkIndex", a.preferredApkIndex)
         }
 
         private fun JSONObject.strOrNull(key: String): String? =
             (opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
         private fun JSONObject.longOrNull(key: String): Long? =
-            opt(key)?.toString()?.toLongOrNull()
+            when (val value = opt(key)) {
+                is Number -> value.toLong()
+                is String -> value.toLongOrNull()
+                else -> null
+            }
 
         fun appFromJson(o: JSONObject): TrackedApp = TrackedApp(
             id = o.strOrNull("id") ?: newId(),
@@ -162,6 +193,20 @@ class AppStore private constructor(context: Context) {
             addedAt = o.optLong("addedAt", System.currentTimeMillis()),
             lastCheckedAt = o.longOrNull("lastCheckedAt"),
             lastError = o.strOrNull("lastError"),
+            trackOnly = o.optBoolean("trackOnly", false),
+            onDemandOnly = o.optBoolean("onDemandOnly", false),
+            allowedSigningCertHashes = cleanTextOrNull(o.strOrNull("allowedSigningCertHashes")),
+            minUpdateAgeDays = o.intOrNull("minUpdateAgeDays")?.coerceAtLeast(0),
+            versionSource = cleanTextOrNull(o.strOrNull("versionSource")),
+            installedVersionMatch = cleanTextOrNull(o.strOrNull("installedVersionMatch")),
+            apkFilterInvert = o.optBoolean("apkFilterInvert", false),
+            fallbackToOlderReleases = o.optBoolean("fallbackToOlderReleases", true),
+            consecutiveFailedChecks = o.optInt("consecutiveFailedChecks", 0).coerceAtLeast(0),
+            latestVersionChangedAt = o.longOrNull("latestVersionChangedAt"),
+            lastSuccessAt = o.longOrNull("lastSuccessAt"),
+            updateHealthDismissedVersion = cleanTextOrNull(o.strOrNull("updateHealthDismissedVersion")),
+            availableApkUrls = o.stringListOrEmpty("availableApkUrls"),
+            preferredApkIndex = o.optInt("preferredApkIndex", 0).coerceAtLeast(0),
         )
 
         // ------------------------------------------------- settings mapping
@@ -183,6 +228,7 @@ class AppStore private constructor(context: Context) {
             put("topBarBlur", s.topBarBlur)
             put("topBarExpandable", s.topBarExpandable)
             put("cardCompact", s.cardCompact)
+            put("minUpdateAgeDays", s.minUpdateAgeDays)
         }
 
         /** Maps legacy Monet theme modes (3/4/5) to follow-system/light/dark and drops unknown values. */
@@ -217,6 +263,7 @@ class AppStore private constructor(context: Context) {
                 topBarBlur = o.optBoolean("topBarBlur", true),
                 topBarExpandable = o.optBoolean("topBarExpandable", true),
                 cardCompact = o.optBoolean("cardCompact", false),
+                minUpdateAgeDays = o.optInt("minUpdateAgeDays", 0).coerceAtLeast(0),
             )
         }
     }

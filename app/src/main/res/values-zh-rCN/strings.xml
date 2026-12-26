@@ -267,4 +267,106 @@
     <string name="err_empty_response">响应内容为空</string>
     <string name="err_not_valid_apk">下载的文件不是有效的 APK</string>
     <string name="err_no_apk_download_link">没有可用的 APK 下载链接</string>
+
+    <!-- 签名校验 -->
+    <string name="signature_title">签名校验</string>
+    <string name="signature_summary">安装前比对 APK 签名证书与可信指纹</string>
+    <string name="signature_trusted_hashes">可信签名证书</string>
+    <string name="signature_learned">已从已安装应用学习可信签名</string>
+    <string name="signature_verified">APK 签名校验通过</string>
+    <string name="signature_reset_title">重置可信签名</string>
+    <string name="signature_reset_summary">重新从已安装应用学习签名证书</string>
+    <string name="signature_err_mismatch">APK 签名与 %1$s 的可信证书不匹配</string>
+    <string name="signature_err_conflict">APK 签名与已安装应用冲突</string>
+    <string name="signature_err_unreadable">无法读取 APK 签名证书</string>
+    <string name="signature_msg_learned">已为 %1$s 保存可信签名</string>
+
+    <!-- APK 选择、ABI、过滤反选与旧版回退 -->
+    <string name="apk_filter_invert_title">反转 APK 过滤</string>
+    <string name="apk_filter_invert_summary">排除匹配过滤正则的 APK，而非仅保留匹配项</string>
+    <string name="apk_fallback_older_title">回退到更旧版本</string>
+    <string name="apk_fallback_older_summary">最新版本没有兼容 APK 时继续检查更旧版本</string>
+    <string name="apk_candidates_label">可用 APK</string>
+    <string name="apk_choose_title">选择 APK</string>
+    <string name="apk_selected">已选择第 %1$d/%2$d 个 APK</string>
+    <string name="apk_err_no_compatible">最近的发布中没有与此设备兼容的 APK</string>
+    <string name="apk_err_fallback_disabled">最新版本没有兼容 APK，且已关闭旧版回退</string>
+    <string name="apk_badge_inverted">已反转过滤</string>
+    <string name="apk_device_abi">设备 ABI</string>
+
+    <!-- 版本来源与已安装版本匹配 -->
+    <string name="version_section_title">版本判定</string>
+    <string name="version_source_title">版本来源</string>
+    <string name="version_source_summary">从何处读取远端版本号</string>
+    <string name="version_source_source">发布源</string>
+    <string name="version_source_release_title">发布标题</string>
+    <string name="version_source_release_date">发布日期</string>
+    <string name="version_source_apk">APK 文件</string>
+    <string name="version_source_pseudo">伪版本</string>
+    <string name="version_match_title">已安装版本匹配方式</string>
+    <string name="version_match_summary">如何将已安装应用与远端发布进行比较</string>
+    <string name="version_match_version_name">版本名称（versionName）</string>
+    <string name="version_match_version_code">版本代码（versionCode）</string>
+    <string name="version_match_off">关闭（忽略已安装版本）</string>
+    <string name="version_label_source">版本来源</string>
+    <string name="version_label_installed_code">已安装版本代码</string>
+    <string name="version_label_latest_code">最新版本代码</string>
+    <string name="version_msg_source_fallback">所选版本来源不可用，已回退到发布源</string>
+
+    <!-- 最小更新年龄 -->
+    <string name="age_setting_title">最小更新年龄</string>
+    <string name="age_setting_summary">新发布后等待若干天再提示更新</string>
+    <string name="age_option_title">此应用的最小更新年龄</string>
+    <string name="age_option_summary">留空则跟随全局设置</string>
+    <string name="age_option_follow_global">跟随全局（%1$d 天）</string>
+    <string name="age_unit_days">天</string>
+    <string name="age_badge_too_young">发布过新</string>
+    <string name="age_msg_too_young">发布距今 %1$d 天，未达到最小更新年龄 %2$d 天</string>
+
+    <!-- 更新健康 -->
+    <string name="health_section_title">更新健康</string>
+    <string name="health_reason_failures">连续检查失败：%1$d 次</string>
+    <string name="health_reason_stale_days">已有 %1$d 天未检测到版本变化</string>
+    <string name="health_reason_no_success">尚无成功检查记录</string>
+    <string name="health_reason_archived">该版本已归档</string>
+    <string name="health_reason_filtered_releases">所有版本均被过滤</string>
+    <string name="health_reason_missing_cert_hash">未记录签名证书指纹</string>
+    <string name="health_dismiss_title">忽略更新健康警告</string>
+    <string name="health_dismiss_summary">在最新版本变化前不再提示该警告</string>
+    <string name="health_action_dismiss">忽略此版本</string>
+    <string name="health_badge_failing">检查连续失败</string>
+    <string name="health_badge_stale">长期未更新</string>
+    <string name="health_msg_dismissed">已忽略 %1$s 的警告</string>
+
+    <!-- 仅跟踪与按需检查 -->
+    <string name="track_only_title">仅跟踪</string>
+    <string name="track_only_summary">只关注发布动态，不在 Obtain-Next 中下载或安装</string>
+    <string name="track_on_demand_title">仅按需检查</string>
+    <string name="track_on_demand_summary">不参与自动和批量检查，仅手动检查此应用</string>
+    <string name="track_badge_only">仅跟踪</string>
+    <string name="track_badge_on_demand">按需</string>
+    <string name="track_msg_install_blocked">此应用仅用于跟踪，请从发布源安装</string>
+
+    <!-- 选择性导入、恢复与批量添加 -->
+    <string name="import_select_title">选择要导入的应用</string>
+    <string name="import_select_summary">选择备份中需要添加到应用库的应用</string>
+    <string name="import_select_all">全选</string>
+    <string name="import_select_none">全不选</string>
+    <string name="import_selected_count">已选择 %1$d/%2$d 项</string>
+    <string name="import_action_selected">导入所选</string>
+    <string name="import_duplicates_skipped">已跳过 %1$d 个重复应用</string>
+    <string name="import_msg_nothing_selected">未选择任何应用</string>
+    <string name="restore_title">恢复已移除的应用</string>
+    <string name="restore_summary">恢复该条目及其已保存的选项</string>
+    <string name="restore_action">恢复</string>
+    <string name="restore_msg_done">已恢复 %1$s</string>
+    <string name="batch_add_title">批量添加</string>
+    <string name="batch_add_summary">一次添加多个应用 URL 或包名，每行一个</string>
+    <string name="batch_add_hint">每行一个 URL 或包名</string>
+    <string name="batch_add_action">全部添加</string>
+    <string name="batch_add_result">已添加 %1$d 个应用，%2$d 个失败</string>
+    <string name="batch_add_failed_line">第 %1$d 行：%2$s</string>
+    <string name="bulk_picker_title">从已安装应用添加</string>
+    <string name="bulk_picker_summary">选择尚未跟踪的已安装应用</string>
+    <string name="bulk_picker_action">添加所选</string>
 </resources>

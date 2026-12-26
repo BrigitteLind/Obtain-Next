@@ -90,6 +90,12 @@ fun SettingsContent(
         if (found >= 0) found + 1 else 0
     } ?: 0
     val hasToken by vm.hasGitHubToken.collectAsStateWithLifecycle()
+    val minAgeOptions = listOf(0, 1, 3, 7, 14, 30)
+    val minAgeLabels = minAgeOptions.map { days ->
+        if (days == 0) stringResource(R.string.toggle_off)
+        else stringResource(R.string.age_unit_days).let { unit -> "$days $unit" }
+    }
+    val minAgeIndex = minAgeOptions.indexOf(settings.minUpdateAgeDays).coerceAtLeast(0)
     var showToken by remember { mutableStateOf(false) }
     val permissionState by vm.permissions.state.collectAsStateWithLifecycle()
     val canNotify = permissionState.notifications == NotificationAccess.ALLOWED
@@ -195,6 +201,19 @@ fun SettingsContent(
                             onCheckedChange = { value ->
                                 vm.updateSettings { it.copy(includePrereleasesDefault = value) }
                             },
+                        )
+                    },
+                    CardItem("minUpdateAgeDays") {
+                        GlassDropdownPreference(
+                            title = stringResource(R.string.age_setting_title),
+                            summary = stringResource(R.string.age_setting_summary),
+                            items = minAgeLabels,
+                            selectedIndex = minAgeIndex,
+                            onSelectedIndexChange = { idx ->
+                                val days = minAgeOptions.getOrElse(idx) { 0 }
+                                vm.updateSettings { it.copy(minUpdateAgeDays = days) }
+                            },
+                            backdrop = pageBackdrop,
                         )
                     },
                     CardItem("checkAll") {

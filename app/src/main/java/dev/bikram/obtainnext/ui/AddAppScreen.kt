@@ -3,12 +3,17 @@ package dev.bikram.obtainnext.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -16,25 +21,37 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bikram.obtainnext.ObtainXViewModel
 import dev.bikram.obtainnext.R
+import dev.bikram.obtainnext.data.InstalledCandidate
 import dev.bikram.obtainnext.data.SourceType
+import dev.bikram.obtainnext.data.filterInstalledCandidates
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -49,6 +66,8 @@ fun AddAppContent(
     onAdded: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
@@ -58,9 +77,28 @@ fun AddAppContent(
     val versionState = rememberTextFieldState()
     val apkFilterState = rememberTextFieldState()
     var includePrereleases by rememberSaveable { mutableStateOf(defaultIncludePrereleases) }
+    var trackOnly by rememberSaveable { mutableStateOf(false) }
+    var onDemandOnly by rememberSaveable { mutableStateOf(false) }
+    var apkFilterInvert by rememberSaveable { mutableStateOf(false) }
+    var fallbackToOlderReleases by rememberSaveable { mutableStateOf(true) }
     var showAdvanced by rememberSaveable { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val batchState = rememberTextFieldState()
+    var batchLoading by remember { mutableStateOf(false) }
+    var batchResult by remember { mutableStateOf<String?>(null) }
+    var batchFailures by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showInstalledPicker by remember { mutableStateOf(false) }
+    var pickerLoading by remember { mutableStateOf(false) }
+    var installedCandidates by remember { mutableStateOf<List<InstalledCandidate>>(emptyList()) }
+    val pickerQueryState = rememberTextFieldState()
+    var pickerSelection by remember { mutableStateOf(emptySet<String>()) }
+    val pickerQuery = pickerQueryState.text.toString().trim()
+    val visibleCandidates = installedCandidates.filter {
+        pickerQuery.isEmpty() ||
+            it.label.contains(pickerQuery, ignoreCase = true) ||
+            it.packageName.contains(pickerQuery, ignoreCase = true)
+    }
 
     val urlText = urlState.text.toString()
     val detected = localizedSourceDescription(urlText)
@@ -160,7 +198,51 @@ fun AddAppContent(
                             )
                         },
                     )
+                    add(
+                        CardItem("track_only") {
+                            SwitchPreference(
+                                title = stringResource(R.string.track_only_title),
+                                summary = stringResource(R.string.track_only_summary),
+                                checked = trackOnly,
+                                onCheckedChange = { trackOnly = it },
+                                enabled = !loading,
+                            )
+                        },
+                    )
+                    add(
+                        CardItem("on_demand") {
+                            SwitchPreference(
+                                title = stringResource(R.string.track_on_demand_title),
+                                summary = stringResource(R.string.track_on_demand_summary),
+                                checked = onDemandOnly,
+                                onCheckedChange = { onDemandOnly = it },
+                                enabled = !loading,
+                            )
+                        },
+                    )
                     if (showAdvanced) {
+                        add(
+                            CardItem("apk_invert") {
+                                SwitchPreference(
+                                    title = stringResource(R.string.apk_filter_invert_title),
+                                    summary = stringResource(R.string.apk_filter_invert_summary),
+                                    checked = apkFilterInvert,
+                                    onCheckedChange = { apkFilterInvert = it },
+                                    enabled = !loading,
+                                )
+                            },
+                        )
+                        add(
+                            CardItem("apk_fallback") {
+                                SwitchPreference(
+                                    title = stringResource(R.string.apk_fallback_older_title),
+                                    summary = stringResource(R.string.apk_fallback_older_summary),
+                                    checked = fallbackToOlderReleases,
+                                    onCheckedChange = { fallbackToOlderReleases = it },
+                                    enabled = !loading,
+                                )
+                            },
+                        )
                         add(
                             CardItem("advanced_fields") {
                                 Column(
@@ -237,6 +319,10 @@ fun AddAppContent(
                                         nameState.clearText()
                                         versionState.clearText()
                                         apkFilterState.clearText()
+                                        trackOnly = false
+                                        onDemandOnly = false
+                                        apkFilterInvert = false
+                                        fallbackToOlderReleases = true
                                         showAdvanced = false
                                         error = null
                                         onAdded()
@@ -244,6 +330,10 @@ fun AddAppContent(
                                         error = msg
                                     }
                                 },
+                                trackOnly = trackOnly,
+                                onDemandOnly = onDemandOnly,
+                                apkFilterInvert = apkFilterInvert,
+                                fallbackToOlderReleases = fallbackToOlderReleases,
                             )
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -269,6 +359,111 @@ fun AddAppContent(
             // ------------------------------------------------ supported list
             item(key = "supported_title") {
                 SmallTitle(text = stringResource(R.string.supported_title))
+            }
+            item(key = "batch_title") {
+                SmallTitle(text = stringResource(R.string.batch_add_title))
+            }
+            item(key = "batch_form") {
+                CardSegment(
+                    isFirst = true,
+                    isLast = false,
+                    insidePadding = PaddingValues(16.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.batch_add_summary),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    GlassTextField(
+                        state = batchState,
+                        label = stringResource(R.string.batch_add_hint),
+                        useLabelAsPlaceholder = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !batchLoading,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            if (batchLoading) return@Button
+                            batchLoading = true
+                            batchResult = null
+                            batchFailures = emptyList()
+                            vm.bulkAddSources(batchState.text.toString()) { added, failures ->
+                                batchLoading = false
+                                batchResult = context.getString(R.string.batch_add_result, added, failures.size)
+                                batchFailures = failures
+                                if (added > 0) batchState.clearText()
+                                if (added > 0) onAdded()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !batchLoading && batchState.text.isNotBlank(),
+                        colors = ButtonDefaults.buttonColorsPrimary(),
+                        insideMargin = PaddingValues(vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.batch_add_action),
+                            style = MiuixTheme.textStyles.button,
+                            color = colors.onPrimary,
+                        )
+                    }
+                    if (batchLoading) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            item(key = "batch_picker") {
+                CardSegment(
+                    isFirst = false,
+                    isLast = batchResult == null && batchFailures.isEmpty(),
+                    outerBottomPadding = 12.dp,
+                ) {
+                    ArrowPreference(
+                        title = stringResource(R.string.bulk_picker_title),
+                        summary = stringResource(R.string.bulk_picker_summary),
+                        onClick = {
+                            showInstalledPicker = true
+                            pickerLoading = true
+                            pickerSelection = emptySet()
+                            pickerQueryState.clearText()
+                            scope.launch {
+                                installedCandidates = filterInstalledCandidates(
+                                    vm.loadInstalledCandidates(),
+                                    vm.apps.value.map { it.url },
+                                )
+                                pickerLoading = false
+                            }
+                        },
+                    )
+                }
+            }
+            if (batchResult != null) {
+                item(key = "batch_result") {
+                    CardSegment(
+                        isFirst = false,
+                        isLast = batchFailures.isEmpty(),
+                        insidePadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    ) {
+                        Text(text = batchResult.orEmpty(), style = MiuixTheme.textStyles.body2)
+                    }
+                }
+            }
+            batchFailures.forEachIndexed { index, line ->
+                item(key = "batch_failure_$index") {
+                    CardSegment(
+                        isFirst = false,
+                        isLast = index == batchFailures.lastIndex,
+                        insidePadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.batch_add_failed_line, index + 1, line),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colors.onSurfaceVariantSummary,
+                        )
+                    }
+                }
             }
             groupedCardItems(
                 keyPrefix = "add_supported",
@@ -311,6 +506,125 @@ fun AddAppContent(
                     },
                 ),
             )
+        }
+    }
+
+    GlassDialog(
+        show = showInstalledPicker,
+        backdrop = LocalPageBackdrop.current,
+        title = stringResource(R.string.bulk_picker_title),
+        summary = stringResource(R.string.bulk_picker_summary),
+        onDismissRequest = { showInstalledPicker = false },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            GlassTextField(
+                state = pickerQueryState,
+                label = stringResource(R.string.batch_add_hint),
+                useLabelAsPlaceholder = true,
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.SingleLine,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    text = stringResource(R.string.import_select_all),
+                    onClick = { pickerSelection = visibleCandidates.mapTo(HashSet()) { it.packageName } },
+                    textStyle = MiuixTheme.textStyles.body2,
+                )
+                TextButton(
+                    text = stringResource(R.string.import_select_none),
+                    onClick = { pickerSelection = emptySet() },
+                    textStyle = MiuixTheme.textStyles.body2,
+                )
+                Text(
+                    text = stringResource(R.string.import_selected_count, pickerSelection.size, visibleCandidates.size),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.45f)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (pickerLoading) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                visibleCandidates.forEach { candidate ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            state = if (candidate.packageName in pickerSelection) ToggleableState.On else ToggleableState.Off,
+                            onClick = {
+                                pickerSelection = if (candidate.packageName in pickerSelection) {
+                                    pickerSelection - candidate.packageName
+                                } else {
+                                    pickerSelection + candidate.packageName
+                                }
+                            },
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = candidate.label,
+                                style = MiuixTheme.textStyles.body2,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = candidate.packageName,
+                                style = MiuixTheme.textStyles.footnote2,
+                                color = colors.onSurfaceVariantSummary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassDialogTextButton(
+                    text = stringResource(R.string.common_cancel),
+                    onClick = { showInstalledPicker = false },
+                    modifier = Modifier.weight(1f),
+                )
+                GlassDialogTextButton(
+                    text = stringResource(R.string.bulk_picker_action),
+                    onClick = {
+                        val chosen = pickerSelection.toList()
+                        showInstalledPicker = false
+                        if (chosen.isEmpty()) {
+                            vm.showMessage(context.getString(R.string.import_msg_nothing_selected))
+                        } else {
+                            vm.bulkAddPackages(chosen) { added, failures ->
+                                batchResult = context.getString(R.string.batch_add_result, added, failures.size)
+                                batchFailures = failures
+                                if (added > 0) onAdded()
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    role = GlassDialogButtonRole.Primary,
+                )
+            }
         }
     }
 }

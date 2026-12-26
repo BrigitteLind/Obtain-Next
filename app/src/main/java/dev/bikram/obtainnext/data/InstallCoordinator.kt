@@ -68,6 +68,7 @@ class InstallCoordinator(
                 if (!app.packageName.isNullOrBlank() && app.packageName != archive.packageName) {
                     return@withDownload failed(app.id, R.string.install_package_mismatch)
                 }
+                verifySignature(app, file, archive.packageName)?.let { return@withDownload it }
                 val version = cleanTextOrNull(archive.versionName) ?: cleanTextOrNull(app.latestVersion).orEmpty()
                 val event = installDownloaded(app, version, file, batch)
                 if (event is InstallEvent.Success || event is InstallEvent.HandedOff) {
@@ -85,6 +86,28 @@ class InstallCoordinator(
                 else -> e.message
             } ?: AppStrings.get(R.string.msg_unknown_error)
             InstallEvent.Failed(app.id, AppStrings.get(R.string.msg_download_failed, message))
+        }
+    }
+
+    /**
+     * Pre-install certificate verification. Runs before every install path (system, root,
+     * Shizuku and third-party handoff). Unreadable signatures fail open; a learned signature
+     * is persisted on [TrackedApp.allowedSigningCertHashes], which [TrackedApp.matches] ignores.
+     */
+    private suspend fun verifySignature(app: TrackedApp, file: File, packageName: String?): InstallEvent? {
+        val apkHashes = withContext(Dispatchers.IO) { SigningVerifier.apkCertificateHashes(context, file) }
+        val installedHashes = packageName?.let { pkg ->
+            withContext(Dispatchers.IO) { SigningVerifier.installedCertificateHashes(context, pkg) }
+        }
+        val decision = SigningVerifier.evaluate(app.allowedSigningCertHashes, installedHashes, apkHashes)
+        return when (decision.outcome) {
+            SignatureOutcome.SKIP, SignatureOutcome.TRUSTED -> null
+            SignatureOutcome.LEARNED -> {
+                store.update(app.id) { it.copy(allowedSigningCertHashes = decision.learnedHashes) }
+                onMessage(AppStrings.get(R.string.signature_msg_learned, app.name.ifBlank { app.id }))
+                null
+            }
+            else -> app.signatureFailure(decision)
         }
     }
 
@@ -166,3 +189,12 @@ internal fun TrackedApp.matches(current: TrackedApp?): Boolean = current != null
     latestApkUrl == current.latestApkUrl && latestVersion == current.latestVersion && latestVersionCode == current.latestVersionCode &&
     includePrereleases == current.includePrereleases && versionRegex == current.versionRegex &&
     apkFilterRegex == current.apkFilterRegex && skipVersion == current.skipVersion
+
+/** Blocks an install when the APK signature is not trusted, with a localized reason. */
+internal fun TrackedApp.signatureFailure(decision: SignatureDecision): InstallEvent? = when (decision.outcome) {
+    SignatureOutcome.MISMATCH -> InstallEvent.Failed(
+        id, AppStrings.get(R.string.signature_err_mismatch, name.ifBlank { id }),
+    )
+    SignatureOutcome.CONFLICT -> InstallEvent.Failed(id, AppStrings.get(R.string.signature_err_conflict))
+    else -> null
+}

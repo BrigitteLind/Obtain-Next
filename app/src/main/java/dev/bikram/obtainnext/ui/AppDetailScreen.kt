@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -35,8 +37,12 @@ import androidx.compose.ui.unit.dp
 import dev.bikram.obtainnext.ObtainXViewModel
 import dev.bikram.obtainnext.R
 import dev.bikram.obtainnext.data.AppUiState
+import dev.bikram.obtainnext.data.HealthReason
 import dev.bikram.obtainnext.data.TrackedApp
+import dev.bikram.obtainnext.data.UpdateHealthReport
 import dev.bikram.obtainnext.data.UpdateStatus
+import dev.bikram.obtainnext.data.InstalledVersionMatch
+import dev.bikram.obtainnext.data.VersionSource
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -48,6 +54,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -77,6 +84,10 @@ fun AppDetailContent(
     val blurActive = backdrop != null
     var showEdit by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
+    var showSignature by remember { mutableStateOf(false) }
+    val healthReports by vm.healthReports.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val health = healthReports[app.id]
 
     val subtitle = when {
         installedVersion != null ->
@@ -163,6 +174,20 @@ fun AppDetailContent(
                                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    if (app.trackOnly) {
+                                        StatusBadge(
+                                            text = stringResource(R.string.track_badge_only),
+                                            container = colors.secondaryContainer,
+                                            content = colors.onSecondaryContainer,
+                                        )
+                                    }
+                                    if (app.onDemandOnly) {
+                                        StatusBadge(
+                                            text = stringResource(R.string.track_badge_on_demand),
+                                            container = colors.secondaryContainer,
+                                            content = colors.onSecondaryContainer,
+                                        )
+                                    }
                                     when (state.status) {
                                         UpdateStatus.UPDATE_AVAILABLE -> StatusBadge(
                                             text = stringResource(R.string.status_update_available),
@@ -181,6 +206,15 @@ fun AppDetailContent(
                                             container = colors.tertiaryContainer,
                                             content = colors.onTertiaryContainer,
                                         )
+                                    }
+                                    if (health != null && !health.dismissed) {
+                                        health.activeReasons.firstOrNull { it.needsAttention }?.let { reason ->
+                                            StatusBadge(
+                                                text = healthBadge(reason),
+                                                container = colors.errorContainer,
+                                                content = colors.onErrorContainer,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -273,7 +307,7 @@ fun AppDetailContent(
                                             Button(
                                                 onClick = { vm.downloadAndInstall(app.id) },
                                                 modifier = Modifier.weight(1f),
-                                                enabled = !noApkLink,
+                                                enabled = !noApkLink && !app.trackOnly,
                                                 colors = ButtonDefaults.buttonColorsPrimary(),
                                             ) {
                                                 Text(
@@ -291,7 +325,7 @@ fun AppDetailContent(
                                             Button(
                                                 onClick = { vm.downloadAndInstall(app.id) },
                                                 modifier = Modifier.weight(1f),
-                                                enabled = !noApkLink,
+                                                enabled = !noApkLink && !app.trackOnly,
                                                 colors = ButtonDefaults.buttonColorsPrimary(),
                                             ) {
                                                 Text(
@@ -380,6 +414,45 @@ fun AppDetailContent(
                     }
                 }
 
+                // -------------------------------------------------- health
+                if (health != null && (health.activeReasons.isNotEmpty() || health.dismissed)) {
+                    item(key = "health_title") {
+                        SmallTitle(text = stringResource(R.string.health_section_title))
+                    }
+                    item(key = "health") {
+                        CardSegment(
+                            isFirst = true,
+                            isLast = true,
+                            color = if (health.needsAttention) colors.errorContainer else colors.surfaceVariant,
+                            contentColor = if (health.needsAttention) colors.onErrorContainer else colors.onSurface,
+                            insidePadding = PaddingValues(16.dp),
+                        ) {
+                            if (health.dismissed) {
+                                Text(
+                                    text = stringResource(R.string.health_msg_dismissed, app.latestVersion.orEmpty()),
+                                    style = MiuixTheme.textStyles.body2,
+                                )
+                            } else {
+                                health.reasons.forEach { reason ->
+                                    Text(
+                                        text = reasonText(reason, health),
+                                        style = MiuixTheme.textStyles.body2,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                }
+                                if (app.latestVersion != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    TextButton(
+                                        text = stringResource(R.string.health_action_dismiss),
+                                        onClick = { vm.dismissHealth(app.id) },
+                                        textStyle = MiuixTheme.textStyles.body2,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // ------------------------------------------------ release notes
                 if (!app.latestNotes.isNullOrBlank()) {
                     item(key = "notes_title") {
@@ -423,6 +496,56 @@ fun AppDetailContent(
                                 summary = stringResource(R.string.option_pin_summary),
                                 checked = app.pinned,
                                 onCheckedChange = { vm.togglePin(app.id) },
+                            )
+                        },
+                        CardItem("track_only") {
+                            SwitchPreference(
+                                title = stringResource(R.string.track_only_title),
+                                summary = stringResource(R.string.track_only_summary),
+                                checked = app.trackOnly,
+                                onCheckedChange = { vm.setTrackOnly(app.id, it) },
+                            )
+                        },
+                        CardItem("on_demand") {
+                            SwitchPreference(
+                                title = stringResource(R.string.track_on_demand_title),
+                                summary = stringResource(R.string.track_on_demand_summary),
+                                checked = app.onDemandOnly,
+                                onCheckedChange = { vm.setOnDemandOnly(app.id, it) },
+                            )
+                        },
+                        CardItem("apk_invert") {
+                            SwitchPreference(
+                                title = stringResource(R.string.apk_filter_invert_title),
+                                summary = stringResource(R.string.apk_filter_invert_summary),
+                                checked = app.apkFilterInvert,
+                                onCheckedChange = { vm.setApkFilterInvert(app.id, it) },
+                            )
+                        },
+                        CardItem("apk_fallback") {
+                            SwitchPreference(
+                                title = stringResource(R.string.apk_fallback_older_title),
+                                summary = stringResource(R.string.apk_fallback_older_summary),
+                                checked = app.fallbackToOlderReleases,
+                                onCheckedChange = { vm.setFallbackToOlderReleases(app.id, it) },
+                            )
+                        },
+                        CardItem("health_dismiss") {
+                            SwitchPreference(
+                                title = stringResource(R.string.health_dismiss_title),
+                                summary = stringResource(R.string.health_dismiss_summary),
+                                checked = health?.dismissed == true,
+                                onCheckedChange = {
+                                    if (it) vm.dismissHealth(app.id) else vm.undismissHealth(app.id)
+                                },
+                                enabled = app.latestVersion != null,
+                            )
+                        },
+                        CardItem("signature") {
+                            ArrowPreference(
+                                title = stringResource(R.string.signature_trusted_hashes),
+                                summary = app.allowedSigningCertHashes ?: stringResource(R.string.none),
+                                onClick = { showSignature = true },
                             )
                         },
                         CardItem("edit") {
@@ -517,6 +640,41 @@ fun AppDetailContent(
 
         // ------------------------------------------------------------ dialogs
         GlassDialog(
+            show = showSignature,
+            backdrop = LocalPageBackdrop.current,
+            title = stringResource(R.string.signature_reset_title),
+            summary = stringResource(R.string.signature_reset_summary),
+            onDismissRequest = { showSignature = false },
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = app.allowedSigningCertHashes ?: stringResource(R.string.none),
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    GlassDialogTextButton(
+                        text = stringResource(R.string.common_cancel),
+                        onClick = { showSignature = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassDialogTextButton(
+                        text = stringResource(R.string.common_remove),
+                        onClick = {
+                            vm.setAllowedSigningCertHashes(app.id, null)
+                            showSignature = false
+                        },
+                        modifier = Modifier.weight(1f),
+                        role = GlassDialogButtonRole.Destructive,
+                    )
+                }
+            }
+        }
+        GlassDialog(
             show = showEdit,
             backdrop = LocalPageBackdrop.current,
             title = stringResource(R.string.edit_dialog_title),
@@ -525,14 +683,24 @@ fun AppDetailContent(
             EditOptionsDialog(
                 app = app,
                 resetKey = showEdit,
+                globalMinAgeDays = settings.minUpdateAgeDays,
                 onDismiss = { showEdit = false },
-                onSave = { name, versionRegex, apkFilterRegex, includePrereleases ->
+                onSave = { name, versionRegex, apkFilterRegex, includePrereleases, versionSource,
+                    installedVersionMatch, minUpdateAgeDays, apkFilterInvert, fallbackToOlderReleases,
+                    trackOnly, onDemandOnly ->
                     vm.updateOptions(
                         id = app.id,
                         name = name,
                         versionRegex = versionRegex,
                         apkFilterRegex = apkFilterRegex,
                         includePrereleases = includePrereleases,
+                        versionSource = versionSource,
+                        installedVersionMatch = installedVersionMatch,
+                        minUpdateAgeDays = minUpdateAgeDays,
+                        apkFilterInvert = apkFilterInvert,
+                        fallbackToOlderReleases = fallbackToOlderReleases,
+                        trackOnly = trackOnly,
+                        onDemandOnly = onDemandOnly,
                     )
                     showEdit = false
                 },
@@ -573,21 +741,52 @@ fun AppDetailContent(
 private fun EditOptionsDialog(
     app: TrackedApp,
     resetKey: Any?,
+    globalMinAgeDays: Int,
     onDismiss: () -> Unit,
     onSave: (
         name: String,
         versionRegex: String,
         apkFilterRegex: String,
         includePrereleases: Boolean,
+        versionSource: String?,
+        installedVersionMatch: String?,
+        minUpdateAgeDays: Int?,
+        apkFilterInvert: Boolean,
+        fallbackToOlderReleases: Boolean,
+        trackOnly: Boolean,
+        onDemandOnly: Boolean,
     ) -> Unit,
 ) {
     key(resetKey) {
         val nameState = rememberTextFieldState(app.name)
         val versionState = rememberTextFieldState(app.versionRegex.orEmpty())
         val apkFilterState = rememberTextFieldState(app.apkFilterRegex.orEmpty())
+        val minAgeState = rememberTextFieldState(app.minUpdateAgeDays?.toString().orEmpty())
         var includePre by remember { mutableStateOf(app.includePrereleases) }
+        var versionSourceIndex by remember {
+            mutableStateOf(VersionSource.entries.indexOfFirst { it.id == app.versionSource }.coerceAtLeast(0))
+        }
+        var installedMatchIndex by remember {
+            mutableStateOf(InstalledVersionMatch.entries.indexOfFirst { it.id == app.installedVersionMatch }.coerceAtLeast(0))
+        }
+        var apkInvert by remember { mutableStateOf(app.apkFilterInvert) }
+        var fallbackOlder by remember { mutableStateOf(app.fallbackToOlderReleases) }
+        var trackOnly by remember { mutableStateOf(app.trackOnly) }
+        var onDemandOnly by remember { mutableStateOf(app.onDemandOnly) }
+        val versionSourceLabels = listOf(
+            stringResource(R.string.version_source_source),
+            stringResource(R.string.version_source_release_title),
+            stringResource(R.string.version_source_release_date),
+            stringResource(R.string.version_source_apk),
+            stringResource(R.string.version_source_pseudo),
+        )
+        val installedMatchLabels = listOf(
+            stringResource(R.string.version_match_version_name),
+            stringResource(R.string.version_match_version_code),
+            stringResource(R.string.version_match_off),
+        )
 
-        Column {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             GlassTextField(
                 state = nameState,
                 label = stringResource(R.string.field_display_name),
@@ -614,6 +813,61 @@ private fun EditOptionsDialog(
                 checked = includePre,
                 onCheckedChange = { includePre = it },
             )
+            Spacer(Modifier.height(10.dp))
+            GlassDropdownPreference(
+                title = stringResource(R.string.version_source_title),
+                summary = stringResource(R.string.version_source_summary),
+                items = versionSourceLabels,
+                selectedIndex = versionSourceIndex,
+                onSelectedIndexChange = { versionSourceIndex = it },
+                backdrop = LocalPageBackdrop.current,
+            )
+            Spacer(Modifier.height(10.dp))
+            GlassDropdownPreference(
+                title = stringResource(R.string.version_match_title),
+                summary = stringResource(R.string.version_match_summary),
+                items = installedMatchLabels,
+                selectedIndex = installedMatchIndex,
+                onSelectedIndexChange = { installedMatchIndex = it },
+                backdrop = LocalPageBackdrop.current,
+            )
+            Spacer(Modifier.height(10.dp))
+            GlassTextField(
+                state = minAgeState,
+                label = stringResource(R.string.age_option_title),
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.SingleLine,
+            )
+            Text(
+                text = stringResource(R.string.age_option_follow_global, globalMinAgeDays),
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(10.dp))
+            SwitchPreference(
+                title = stringResource(R.string.apk_filter_invert_title),
+                summary = stringResource(R.string.apk_filter_invert_summary),
+                checked = apkInvert,
+                onCheckedChange = { apkInvert = it },
+            )
+            SwitchPreference(
+                title = stringResource(R.string.apk_fallback_older_title),
+                summary = stringResource(R.string.apk_fallback_older_summary),
+                checked = fallbackOlder,
+                onCheckedChange = { fallbackOlder = it },
+            )
+            SwitchPreference(
+                title = stringResource(R.string.track_only_title),
+                summary = stringResource(R.string.track_only_summary),
+                checked = trackOnly,
+                onCheckedChange = { trackOnly = it },
+            )
+            SwitchPreference(
+                title = stringResource(R.string.track_on_demand_title),
+                summary = stringResource(R.string.track_on_demand_summary),
+                checked = onDemandOnly,
+                onCheckedChange = { onDemandOnly = it },
+            )
             Spacer(Modifier.height(14.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -632,6 +886,13 @@ private fun EditOptionsDialog(
                             versionState.text.toString(),
                             apkFilterState.text.toString(),
                             includePre,
+                            VersionSource.entries.getOrNull(versionSourceIndex)?.id,
+                            InstalledVersionMatch.entries.getOrNull(installedMatchIndex)?.id,
+                            minAgeState.text.toString().trim().toIntOrNull()?.coerceAtLeast(0),
+                            apkInvert,
+                            fallbackOlder,
+                            trackOnly,
+                            onDemandOnly,
                         )
                     },
                     modifier = Modifier.weight(1f),
@@ -670,4 +931,29 @@ private fun formatBytes(bytes: Long): String = when {
     bytes >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
     bytes >= 1024L -> String.format(Locale.US, "%.1f KB", bytes / 1024.0)
     else -> "$bytes B"
+}
+
+@Composable
+private fun healthBadge(reason: HealthReason): String = when (reason) {
+    HealthReason.FAILED_CHECKS, HealthReason.ARCHIVED, HealthReason.FILTERED_RELEASES,
+    HealthReason.MISSING_CERT_HASH -> stringResource(R.string.health_badge_failing)
+    HealthReason.STALE_VERSION -> stringResource(R.string.health_badge_stale)
+    HealthReason.STALE_RELEASE -> stringResource(R.string.health_badge_stale)
+}
+
+@Composable
+private fun reasonText(reason: HealthReason, health: UpdateHealthReport): String = when (reason) {
+    HealthReason.FAILED_CHECKS -> stringResource(
+        R.string.health_reason_failures,
+        health.consecutiveFailedChecks.coerceAtLeast(1),
+    )
+    HealthReason.ARCHIVED -> stringResource(R.string.health_reason_archived)
+    HealthReason.FILTERED_RELEASES -> stringResource(R.string.health_reason_filtered_releases)
+    HealthReason.MISSING_CERT_HASH -> stringResource(R.string.health_reason_missing_cert_hash)
+    HealthReason.STALE_VERSION -> if (health.noSuccessfulCheck) {
+        stringResource(R.string.health_reason_no_success)
+    } else {
+        stringResource(R.string.health_reason_stale_days, health.daysSinceVersionChange ?: 0)
+    }
+    HealthReason.STALE_RELEASE -> stringResource(R.string.health_reason_stale_days, health.daysSinceRelease ?: 0)
 }

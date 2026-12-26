@@ -3,6 +3,7 @@ package dev.bikram.obtainnext
 import dev.bikram.obtainnext.data.VersionCompare
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,5 +66,24 @@ class VersionCompareTest {
         assertTrue(VersionCompare.compare("1.1(2).3", "1.1.3") != 0)
         assertTrue(VersionCompare.compare("(101000)1.1", "1.1") != 0)
         assertTrue(VersionCompare.compare("(101000)", "(102000)") != 0)
+    }
+
+    @Test
+    fun equivalentAndRationalizeHandleTagAndPackageVersionDifferences() {
+        assertTrue(VersionCompare.equivalent("1.0", "1.0.0"))
+        assertTrue(VersionCompare.equivalent("v1.0.0", "1.0"))
+        assertTrue(VersionCompare.equivalent("1.0-release", "1.0"))
+        assertTrue(VersionCompare.equivalent("v1.1(101000)", "1.1"))
+        assertFalse(VersionCompare.equivalent("1.0.1", "1.0"))
+        assertFalse(VersionCompare.equivalent("1.0-beta", "1.0"))
+        assertTrue(VersionCompare.equivalent(null, null))
+        assertFalse(VersionCompare.equivalent(null, "1.0"))
+        assertFalse(VersionCompare.equivalent("1.0", " NuLL "))
+
+        assertEquals("1.2.3", VersionCompare.rationalize("Version 1.2.3 (101000)"))
+        assertEquals("1.2.3", VersionCompare.rationalize("v1.2.3.apk"))
+        assertEquals("1.2.3", VersionCompare.rationalize("  release v1.2.3  "))
+        assertNull(VersionCompare.rationalize("  "))
+        assertNull(VersionCompare.rationalize("null"))
     }
 }

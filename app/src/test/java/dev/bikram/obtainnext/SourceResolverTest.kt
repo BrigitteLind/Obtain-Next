@@ -1,13 +1,17 @@
 package dev.bikram.obtainnext
 
 import dev.bikram.obtainnext.data.AppRelease
+import dev.bikram.obtainnext.data.CheckResult
 import dev.bikram.obtainnext.data.HttpClient
 import dev.bikram.obtainnext.data.SourceException
 import dev.bikram.obtainnext.data.SourceResolver
 import dev.bikram.obtainnext.data.SourceType
 import dev.bikram.obtainnext.data.TrackedApp
 import dev.bikram.obtainnext.data.UpdateStatus
+import dev.bikram.obtainnext.data.canInstall
 import dev.bikram.obtainnext.data.normalizedGitHubToken
+import dev.bikram.obtainnext.data.shouldNotify
+import dev.bikram.obtainnext.data.uiState
 import dev.bikram.obtainnext.data.updateStatus
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
@@ -20,10 +24,18 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 import java.io.IOException
 
 class SourceResolverTest {
+    @After
+    fun restoreDeviceAbis() {
+        SourceResolver.deviceAbisProvider = {
+            runCatching { android.os.Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
+        }
+    }
+
     private val token = "fixture_only"
     private val github = app("https://github.com/example/Reader.git/releases/latest")
     private val releases = """
@@ -80,6 +92,13 @@ class SourceResolverTest {
                 version = "2.0", apkUrl = "https://cdn.example/release.apk", name = "Reader", author = "example",
                 notes = "New features", releaseDate = "2025-01-02", iconUrl = "https://github.com/example.png?size=200",
                 apkSize = 13721L,
+                apkUrls = listOf(
+                    "https://cdn.example/release.apk",
+                    "https://cdn.example/all.APK",
+                    "https://cdn.example/x86.apk",
+                    "https://cdn.example/debug.apk",
+                ),
+                newerReleasesFilteredOut = 1,
             ),
             result,
         )
@@ -114,7 +133,8 @@ class SourceResolverTest {
         assertEquals(
             AppRelease("1.0", "https://f-droid.org/repo/org.example.reader_12.apk", "Reader", "F-Droid",
                 packageName = "org.example.reader", versionCode = 12L, notes = "Books & articles",
-                iconUrl = "https://cdn.example/icon.png"),
+                iconUrl = "https://cdn.example/icon.png",
+                apkUrls = listOf("https://f-droid.org/repo/org.example.reader_12.apk")),
             SourceResolver.resolve(app("https://f-droid.org/en/packages/org.example.reader/"), client, token),
         )
     }
@@ -143,7 +163,8 @@ class SourceResolverTest {
         }
         val result = SourceResolver.resolve(app("https://gitlab.com/team/mobile/reader/-/releases"), client, token)
         assertEquals(AppRelease("v5", "https://cdn.example/reader.apk?ref=5", "reader", "team/mobile",
-            notes = "Fixes", releaseDate = "2024-09-10"), result)
+            notes = "Fixes", releaseDate = "2024-09-10",
+            apkUrls = listOf("https://cdn.example/reader.apk?ref=5")), result)
     }
 
     @Test
@@ -159,7 +180,8 @@ class SourceResolverTest {
         }
         val result = SourceResolver.resolve(app("https://codeberg.org/team/Reader"), client, token)
         assertEquals(AppRelease("v1", "https://cdn.example/stable.apk", "Reader", "team",
-            releaseDate = "2024-02-03", apkSize = 201L), result)
+            releaseDate = "2024-02-03", apkSize = 201L,
+            apkUrls = listOf("https://cdn.example/stable.apk")), result)
     }
 
     @Test
@@ -169,7 +191,8 @@ class SourceResolverTest {
             <a href="javascript:ignore.apk">Bad</a><a href="../reader-v2_1.apk?a=1&amp;b=2">Download</a>"""
         val result = resolve(source, body)
         assertEquals(AppRelease("2.1", "https://site.example/reader-v2_1.apk?a=1&b=2", "Reader", "site.example",
-            iconUrl = "https://site.example/icon.png"), result)
+            iconUrl = "https://site.example/icon.png",
+            apkUrls = listOf("https://site.example/reader-v2_1.apk?a=1&b=2")), result)
         assertEquals("123", resolve(source.copy(versionRegex = """Build: (\d+)"""), body).version)
     }
 
@@ -185,7 +208,8 @@ class SourceResolverTest {
             }
         }
         val url = "https://cdn.example/my-reader-v2.4.apk?mirror=1"
-        assertEquals(AppRelease("2.4", url, "My Reader", "cdn.example", apkSize = 12345L),
+        assertEquals(AppRelease("2.4", url, "My Reader", "cdn.example", apkSize = 12345L,
+            apkUrls = listOf(url)),
             SourceResolver.resolve(app(url), client, token))
         assertEquals(listOf("HEAD", "GET"), methods)
     }
@@ -404,5 +428,198 @@ class SourceResolverTest {
             assertFalse(error.toString().contains(token))
             assertNull(error.cause)
         }
+    }
+
+    @Test
+    fun deviceAbisRankExactMatchFirstKeepUniversalFallbackAndExcludeForeignAbis() {
+        SourceResolver.deviceAbisProvider = { listOf("arm64-v8a", "armeabi-v7a") }
+        val result = resolve(github, releases)
+        assertEquals("release-v2.0", result.version)
+        assertEquals(
+            listOf(
+                "https://cdn.example/release.apk",
+                "https://cdn.example/all.APK",
+                "https://cdn.example/debug.apk",
+            ),
+            result.apkUrls,
+        )
+        assertEquals("https://cdn.example/release.apk", result.apkUrl)
+    }
+
+    @Test
+    fun apkFilterInvertExcludesMatchingNamesAndStillAppliesAbiFilter() {
+        SourceResolver.deviceAbisProvider = { listOf("arm64-v8a") }
+        val result = resolve(github.copy(apkFilterRegex = "arm64", apkFilterInvert = true), releases)
+        assertEquals(listOf("https://cdn.example/all.APK"), result.apkUrls)
+        assertEquals("https://cdn.example/all.APK", result.apkUrl)
+    }
+
+    @Test
+    fun fallbackToOlderReleasesSwitchControlsInspectionOfOlderReleases() {
+        SourceResolver.deviceAbisProvider = { listOf("arm64-v8a") }
+        val body = """
+            [
+              {"tag_name":"v2.0","published_at":"2025-02-01T10:00:00Z","assets":[
+                {"name":"reader-x86.apk","browser_download_url":"https://cdn.example/x86.apk"}]},
+              {"tag_name":"v1.0","published_at":"2025-01-01T10:00:00Z","assets":[
+                {"name":"reader-arm64-v8a.apk","browser_download_url":"https://cdn.example/arm64.apk"}]}
+            ]
+        """.trimIndent()
+        val withFallback = resolve(github.copy(fallbackToOlderReleases = true), body)
+        assertEquals("v1.0", withFallback.version)
+        assertEquals(listOf("https://cdn.example/arm64.apk"), withFallback.apkUrls)
+        assertThrows(SourceException::class.java) {
+            resolve(github.copy(fallbackToOlderReleases = false), body)
+        }
+    }
+
+    @Test
+    fun trackOnlyResolvesGithubMetadataWithoutCompatibleApkAndStaysUninstallableAndSilent() {
+        val trackOnly = app("https://github.com/example/Reader.git/releases/latest")
+            .copy(trackOnly = true, apkFilterRegex = "no-match", versionRegex = """v(\d+\.\d+)""")
+        val release = resolve(trackOnly, releases)
+        assertNull(release.apkUrl)
+        assertTrue(release.apkUrls.isEmpty())
+        assertNull(release.apkSize)
+        assertEquals("2.1", release.version)
+        assertEquals("Reader", release.name)
+        assertEquals("example", release.author)
+        assertNull(release.notes)
+        assertEquals("2025-01-15", release.releaseDate)
+        assertEquals("https://github.com/example.png?size=200", release.iconUrl)
+        assertEquals(0, release.newerReleasesFilteredOut)
+
+        // The exact same input still fails for a normal (installable) entry.
+        assertThrows(SourceException::class.java) { resolve(trackOnly.copy(trackOnly = false), releases) }
+        // The metadata-only branch does not depend on older-release fallback being enabled.
+        val noFallback = resolve(trackOnly.copy(fallbackToOlderReleases = false), releases)
+        assertNull(noFallback.apkUrl)
+        assertEquals("2.1", noFallback.version)
+
+        // A track-only result never reports an update, queues an install, or notifies.
+        val tracked = trackOnly.copy(
+            packageName = "org.example.reader",
+            latestVersion = release.version,
+            latestVersionCode = release.versionCode,
+            latestApkUrl = release.apkUrl,
+        )
+        assertEquals(UpdateStatus.UP_TO_DATE, tracked.updateStatus("0.9", "versionCode", 5L))
+        assertEquals(
+            UpdateStatus.UP_TO_DATE,
+            tracked.uiState(mapOf("org.example.reader" to "0.9"), mapOf("org.example.reader" to 5L)).status,
+        )
+        assertFalse(CheckResult(tracked).canInstall(
+            tracked, mapOf("org.example.reader" to "0.9"), mapOf("org.example.reader" to 5L),
+        ))
+        assertFalse(tracked.shouldNotify("0.9", null, 5L, "versionCode"))
+    }
+
+    @Test
+    fun trackOnlyKeepsGitlabAndCodebergMetadataWhenNoAssetMatches() {
+        val gitlabClient = offline { req ->
+            assertNull(req.header("Authorization"))
+            req.reply("""[{"tag_name":"v5", "description":"Fixes", "released_at":"2024-09-10T18:00:00Z",
+                "assets":{"links":[{"name":"Android build", "url":"https://cdn.example/job/12",
+                "direct_asset_url":"https://cdn.example/reader.apk?ref=5"}]}}]""")
+        }
+        val gitlabSource = app("https://gitlab.com/team/mobile/reader/-/releases")
+        val gitlab = SourceResolver.resolve(
+            gitlabSource.copy(trackOnly = true, apkFilterRegex = "no-match"), gitlabClient, token,
+        )
+        assertNull(gitlab.apkUrl)
+        assertTrue(gitlab.apkUrls.isEmpty())
+        assertEquals("v5", gitlab.version)
+        assertEquals("reader", gitlab.name)
+        assertEquals("team/mobile", gitlab.author)
+        assertEquals("Fixes", gitlab.notes)
+        assertEquals("2024-09-10", gitlab.releaseDate)
+        // The metadata-only fallback selects the newest release, so none was skipped.
+        assertEquals(0, gitlab.newerReleasesFilteredOut)
+        assertThrows(SourceException::class.java) {
+            SourceResolver.resolve(gitlabSource.copy(apkFilterRegex = "no-match"), gitlabClient, token)
+        }
+
+        val codebergClient = offline { req ->
+            assertNull(req.header("Authorization"))
+            req.reply("""[
+              {"tag_name":"v2","prerelease":true,"published_at":"2025-02-01T00:00:00Z",
+               "assets":[{"name":"beta.apk","browser_download_url":"https://cdn.example/beta.apk"}]},
+              {"tag_name":null,"name":"v1","body":null,"published_at":null,"created_at":"2024-02-03T11:00:00Z",
+               "assets":[{"name":"stable.apk","size":201,"url":"https://cdn.example/stable.apk"}]}
+            ]""")
+        }
+        val codebergSource = app("https://codeberg.org/team/Reader")
+        val codeberg = SourceResolver.resolve(
+            codebergSource.copy(trackOnly = true, apkFilterRegex = "no-match"), codebergClient, token,
+        )
+        assertNull(codeberg.apkUrl)
+        assertTrue(codeberg.apkUrls.isEmpty())
+        assertNull(codeberg.apkSize)
+        assertEquals("v1", codeberg.version)
+        assertEquals("Reader", codeberg.name)
+        assertEquals("team", codeberg.author)
+        assertEquals("2024-02-03", codeberg.releaseDate)
+        assertThrows(SourceException::class.java) {
+            SourceResolver.resolve(codebergSource.copy(apkFilterRegex = "no-match"), codebergClient, token)
+        }
+    }
+
+    @Test
+    fun trackOnlyKeepsFdroidMetadataWhenTheSingleApkIsFilteredOut() {
+        val client = offline { req ->
+            when (req.url.encodedPath) {
+                "/api/v1/packages/org.example.reader" -> req.reply("""
+                    {"suggestedVersionCode":12,"packages":[
+                      {"versionCode":15,"versionName":"2.0-beta"}, {"versionCode":12,"versionName":"1.0"}]}
+                """)
+                "/en/packages/org.example.reader/" -> req.reply("""
+                    <meta property="og:title" content="Reader | F-Droid">
+                    <meta property="og:image" content="https://cdn.example/icon.png">
+                    <div class="package-description"><p>Books &amp; articles</p></div>
+                """)
+                else -> throw AssertionError("Unexpected endpoint")
+            }
+        }
+        val source = app("https://f-droid.org/en/packages/org.example.reader/")
+        val release = SourceResolver.resolve(
+            source.copy(trackOnly = true, apkFilterRegex = "no-match"), client, token,
+        )
+        assertNull(release.apkUrl)
+        assertTrue(release.apkUrls.isEmpty())
+        assertNull(release.apkSize)
+        assertEquals("1.0", release.version)
+        assertEquals("Reader", release.name)
+        assertEquals("F-Droid", release.author)
+        assertEquals("org.example.reader", release.packageName)
+        assertEquals(12L, release.versionCode)
+        assertEquals("Books & articles", release.notes)
+        assertEquals("https://cdn.example/icon.png", release.iconUrl)
+        assertThrows(SourceException::class.java) {
+            SourceResolver.resolve(source.copy(apkFilterRegex = "no-match"), client, token)
+        }
+    }
+
+    @Test
+    fun trackOnlyHtmlResolvesTitleAndVersionWithoutAnyCompatibleApkLink() {
+        val source = app("https://site.example/downloads/index.html")
+        val body = """<title>Reader</title><link rel="icon" href="/icon.png">Build: 123
+            <a href="javascript:ignore.apk">Bad</a><a href="../reader-v2_1.apk?a=1&amp;b=2">Download</a>"""
+        val filtered = resolve(source.copy(trackOnly = true, apkFilterRegex = "no-match"), body)
+        assertNull(filtered.apkUrl)
+        assertTrue(filtered.apkUrls.isEmpty())
+        assertNull(filtered.apkSize)
+        assertEquals("2.1", filtered.version)
+        assertEquals("Reader", filtered.name)
+        assertEquals("site.example", filtered.author)
+        assertEquals("https://site.example/icon.png", filtered.iconUrl)
+        assertThrows(SourceException::class.java) { resolve(source.copy(apkFilterRegex = "no-match"), body) }
+
+        val noLinks = resolve(source.copy(trackOnly = true), "<title>Reader</title>")
+        assertNull(noLinks.apkUrl)
+        assertTrue(noLinks.apkUrls.isEmpty())
+        assertEquals("latest", noLinks.version)
+        assertEquals("Reader", noLinks.name)
+        assertEquals("https://site.example/favicon.ico", noLinks.iconUrl)
+        assertThrows(SourceException::class.java) { resolve(source, "<title>Reader</title>") }
     }
 }

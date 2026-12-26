@@ -267,4 +267,106 @@
     <string name="err_empty_response">Empty response</string>
     <string name="err_not_valid_apk">Downloaded file is not a valid APK</string>
     <string name="err_no_apk_download_link">No APK download link available</string>
+
+    <!-- Signature verification -->
+    <string name="signature_title">Signature verification</string>
+    <string name="signature_summary">Compare the APK signing certificate with the trusted fingerprint before installing</string>
+    <string name="signature_trusted_hashes">Trusted signing certificate</string>
+    <string name="signature_learned">Trusted signature learned from the installed app</string>
+    <string name="signature_verified">APK signature verified</string>
+    <string name="signature_reset_title">Reset trusted signature</string>
+    <string name="signature_reset_summary">Learn the signing certificate again from the installed app</string>
+    <string name="signature_err_mismatch">APK signature does not match the trusted certificate for %1$s</string>
+    <string name="signature_err_conflict">APK signature conflicts with the installed app</string>
+    <string name="signature_err_unreadable">Could not read the APK signing certificate</string>
+    <string name="signature_msg_learned">Trusted signature saved for %1$s</string>
+
+    <!-- APK selection, ABI, filter inversion and older-release fallback -->
+    <string name="apk_filter_invert_title">Invert APK filter</string>
+    <string name="apk_filter_invert_summary">Exclude APKs matching the filter regex instead of keeping only matches</string>
+    <string name="apk_fallback_older_title">Fall back to older releases</string>
+    <string name="apk_fallback_older_summary">Check older releases when the latest has no compatible APK</string>
+    <string name="apk_candidates_label">Available APKs</string>
+    <string name="apk_choose_title">Choose APK</string>
+    <string name="apk_selected">Selected APK %1$d of %2$d</string>
+    <string name="apk_err_no_compatible">No APK compatible with this device in recent releases</string>
+    <string name="apk_err_fallback_disabled">No compatible APK in the latest release and older-release fallback is off</string>
+    <string name="apk_badge_inverted">Inverted filter</string>
+    <string name="apk_device_abi">Device ABI</string>
+
+    <!-- Version source and installed version matching -->
+    <string name="version_section_title">Version detection</string>
+    <string name="version_source_title">Version source</string>
+    <string name="version_source_summary">Where to read the remote version from</string>
+    <string name="version_source_source">Source release</string>
+    <string name="version_source_release_title">Release title</string>
+    <string name="version_source_release_date">Release date</string>
+    <string name="version_source_apk">APK file</string>
+    <string name="version_source_pseudo">Pseudo version</string>
+    <string name="version_match_title">Installed version match</string>
+    <string name="version_match_summary">How to compare the installed app with the remote release</string>
+    <string name="version_match_version_name">Version name</string>
+    <string name="version_match_version_code">Version code</string>
+    <string name="version_match_off">Off (ignore installed version)</string>
+    <string name="version_label_source">Version source</string>
+    <string name="version_label_installed_code">Installed version code</string>
+    <string name="version_label_latest_code">Latest version code</string>
+    <string name="version_msg_source_fallback">Selected version source is unavailable; using the source release</string>
+
+    <!-- Minimum update age -->
+    <string name="age_setting_title">Minimum update age</string>
+    <string name="age_setting_summary">Wait before offering newly published releases as updates</string>
+    <string name="age_option_title">Minimum update age for this app</string>
+    <string name="age_option_summary">Leave empty to follow the global setting</string>
+    <string name="age_option_follow_global">Follow global (%1$d days)</string>
+    <string name="age_unit_days">Days</string>
+    <string name="age_badge_too_young">Too new</string>
+    <string name="age_msg_too_young">Release is %1$d day(s) old; waiting for the minimum update age of %2$d days</string>
+
+    <!-- Update health -->
+    <string name="health_section_title">Update health</string>
+    <string name="health_reason_failures">Consecutive check failures: %1$d</string>
+    <string name="health_reason_stale_days">No version change for %1$d days</string>
+    <string name="health_reason_no_success">No successful check yet</string>
+    <string name="health_reason_archived">Release is archived</string>
+    <string name="health_reason_filtered_releases">All releases were filtered out</string>
+    <string name="health_reason_missing_cert_hash">Signing certificate hash not recorded</string>
+    <string name="health_dismiss_title">Ignore update health warning</string>
+    <string name="health_dismiss_summary">Hide the warning until the latest version changes</string>
+    <string name="health_action_dismiss">Ignore for this version</string>
+    <string name="health_badge_failing">Check failing</string>
+    <string name="health_badge_stale">Stale</string>
+    <string name="health_msg_dismissed">Warning ignored for %1$s</string>
+
+    <!-- Track-only and on-demand checks -->
+    <string name="track_only_title">Track only</string>
+    <string name="track_only_summary">Follow releases without downloading or installing from Obtain-Next</string>
+    <string name="track_on_demand_title">On-demand checks only</string>
+    <string name="track_on_demand_summary">Skip automatic and bulk checks; check this app manually</string>
+    <string name="track_badge_only">Track only</string>
+    <string name="track_badge_on_demand">On demand</string>
+    <string name="track_msg_install_blocked">This app is track-only; install it from its source</string>
+
+    <!-- Selective import, restore and batch add -->
+    <string name="import_select_title">Select apps to import</string>
+    <string name="import_select_summary">Pick which apps from the backup to add to your library</string>
+    <string name="import_select_all">Select all</string>
+    <string name="import_select_none">Select none</string>
+    <string name="import_selected_count">%1$d of %2$d selected</string>
+    <string name="import_action_selected">Import selected</string>
+    <string name="import_duplicates_skipped">%1$d duplicate(s) skipped</string>
+    <string name="import_msg_nothing_selected">No apps selected</string>
+    <string name="restore_title">Restore removed app</string>
+    <string name="restore_summary">Restore the entry together with its saved options</string>
+    <string name="restore_action">Restore</string>
+    <string name="restore_msg_done">Restored %1$s</string>
+    <string name="batch_add_title">Batch add</string>
+    <string name="batch_add_summary">Add several app URLs or package names at once, one per line</string>
+    <string name="batch_add_hint">One URL or package name per line</string>
+    <string name="batch_add_action">Add all</string>
+    <string name="batch_add_result">Added %1$d app(s), %2$d failed</string>
+    <string name="batch_add_failed_line">Line %1$d: %2$s</string>
+    <string name="bulk_picker_title">Add from installed apps</string>
+    <string name="bulk_picker_summary">Select installed apps that are not tracked yet</string>
+    <string name="bulk_picker_action">Add selected</string>
 </resources>

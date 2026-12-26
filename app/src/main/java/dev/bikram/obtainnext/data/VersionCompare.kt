@@ -137,6 +137,31 @@ object VersionCompare {
         return 0
     }
 
+    /**
+     * Canonicalize a version label without discarding the raw tag used for display and
+     * skipVersion matching. Removes common decoration ("Version ", "v", trailing ".apk",
+     * parenthesized numeric build codes) so that tags and APK file names can be compared.
+     */
+    fun rationalize(raw: String?): String? {
+        val cleaned = cleanTextOrNull(raw) ?: return null
+        var text = cleaned.trim()
+        text = text.replace(Regex("""(?i)^(?:version|release|ver)\s+"""), "")
+        text = text.replace(Regex("""(?i)\.apk$"""), "")
+        text = text.trim().trimStart('v', 'V').trim()
+        text = text.replace(BUILD_CODE_SUFFIX, "").trimEnd()
+        return cleanTextOrNull(if (text.isEmpty()) cleaned else text)
+    }
+
+    /**
+     * Two labels describe the same release when they compare equal, including trailing
+     * zero segments ("1.0" vs "1.0.0") and harmless decoration ("v1.0" vs "1.0-release").
+     */
+    fun equivalent(a: String?, b: String?): Boolean {
+        val left = cleanTextOrNull(a) ?: return cleanTextOrNull(b) == null
+        val right = cleanTextOrNull(b) ?: return false
+        return compare(left, right) == 0 || compare(rationalize(left), rationalize(right)) == 0
+    }
+
     /** Missing versions can be ordered by [compare] but cannot establish that an update exists. */
     fun isNewer(candidate: String?, current: String?): Boolean =
         cleanTextOrNull(current) != null && compare(candidate, current) > 0

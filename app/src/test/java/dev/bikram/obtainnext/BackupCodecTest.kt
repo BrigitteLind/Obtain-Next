@@ -27,6 +27,12 @@ class BackupCodecTest {
         installedVersion = "1.1", includePrereleases = true, versionRegex = "v(.*)", apkFilterRegex = "arm64",
         skipVersion = "1.2", pinned = true, addedAt = 100L,
         lastCheckedAt = 200L, lastError = "offline",
+        trackOnly = true, onDemandOnly = true, allowedSigningCertHashes = "AA:BB:CC:DD",
+        minUpdateAgeDays = 3, versionSource = "releaseTitle", installedVersionMatch = "versionCode",
+        apkFilterInvert = true, fallbackToOlderReleases = false, consecutiveFailedChecks = 2,
+        latestVersionChangedAt = 300L, lastSuccessAt = 400L, updateHealthDismissedVersion = "1.2",
+        availableApkUrls = listOf("https://example.org/demo.apk", "https://example.org/demo-arm64.apk"),
+        preferredApkIndex = 1,
     )
 
     @Test
@@ -34,6 +40,7 @@ class BackupCodecTest {
         val settings = Settings(
             themeMode = 2, language = "zh-CN", checkOnLaunch = false,
             includePrereleasesDefault = true, rootInstall = true, backgroundChecks = true, blurEnabled = false,
+            minUpdateAgeDays = 5,
         )
         val encoded = BackupCodec.encode(listOf(app), settings)
         val root = JSONObject(encoded)
@@ -67,6 +74,21 @@ class BackupCodecTest {
         assertEquals(app.apkFilterRegex, restored.apkFilterRegex)
         assertEquals(app.packageName, restored.packageName)
         assertTrue(restored.includePrereleases && restored.pinned)
+        val additional = JSONObject(compatible.getJSONObject(0).getString("additionalSettings"))
+        assertEquals(app.trackOnly, additional.getBoolean("trackOnly"))
+        assertEquals(app.minUpdateAgeDays, additional.getInt("minUpdateAgeDays"))
+        assertEquals(app.apkFilterInvert, additional.getBoolean("apkFilterInvert"))
+        assertEquals(app.fallbackToOlderReleases, additional.getBoolean("fallbackToOlderReleases"))
+        assertEquals(app.versionSource, additional.getString("versionSource"))
+        assertEquals(app.installedVersionMatch, additional.getString("installedVersionMatch"))
+        assertEquals(app.allowedSigningCertHashes, additional.getString("allowedSigningCertHashes"))
+        assertEquals(app.trackOnly, restored.trackOnly)
+        assertEquals(app.minUpdateAgeDays, restored.minUpdateAgeDays)
+        assertEquals(app.apkFilterInvert, restored.apkFilterInvert)
+        assertEquals(app.fallbackToOlderReleases, restored.fallbackToOlderReleases)
+        assertEquals(app.versionSource, restored.versionSource)
+        assertEquals(app.installedVersionMatch, restored.installedVersionMatch)
+        assertEquals(app.allowedSigningCertHashes, restored.allowedSigningCertHashes)
     }
 
     @Test
@@ -206,5 +228,73 @@ class BackupCodecTest {
         listOf("", "{", "{}", "null", "[] trailing", "{\"apps\":null}").forEach { invalid ->
             assertThrows(JSONException::class.java) { BackupCodec.decode(invalid, emptyList()) }
         }
+    }
+
+    @Test
+    fun newFieldsFallBackToDefaultsForLegacyJsonAndBackups() {
+        val legacy = JSONObject().put("id", "old").put("url", "https://old.example")
+        val parsed = AppStore.appFromJson(legacy)
+        assertFalse(parsed.trackOnly)
+        assertFalse(parsed.onDemandOnly)
+        assertNull(parsed.allowedSigningCertHashes)
+        assertNull(parsed.minUpdateAgeDays)
+        assertNull(parsed.versionSource)
+        assertNull(parsed.installedVersionMatch)
+        assertFalse(parsed.apkFilterInvert)
+        assertTrue(parsed.fallbackToOlderReleases)
+        assertEquals(0, parsed.consecutiveFailedChecks)
+        assertNull(parsed.latestVersionChangedAt)
+        assertNull(parsed.lastSuccessAt)
+        assertNull(parsed.updateHealthDismissedVersion)
+        assertEquals(emptyList<String>(), parsed.availableApkUrls)
+        assertEquals(0, parsed.preferredApkIndex)
+        assertEquals(0, AppStore.settingsFromJson(JSONObject()).minUpdateAgeDays)
+
+        val oldBackup = """{"obtainxMiuix":{"apps":[{"url":"https://old.example"}]},"settings":{"themeMode":2}}"""
+        val fromMiuix = BackupCodec.decode(oldBackup, emptyList())
+        assertEquals(parsed.copy(id = fromMiuix.apps.single().id, addedAt = fromMiuix.apps.single().addedAt),
+            fromMiuix.apps.single())
+        assertEquals(Settings(themeMode = 2), fromMiuix.settings)
+        val fromObtainium = BackupCodec.decode("""[{"url":"https://a.example"}]""", emptyList()).apps.single()
+        assertTrue(fromObtainium.fallbackToOlderReleases)
+        assertFalse(fromObtainium.trackOnly)
+        assertNull(fromObtainium.minUpdateAgeDays)
+        assertEquals(emptyList<String>(), fromObtainium.availableApkUrls)
+    }
+
+    @Test
+    fun malformedNewFieldsUseSafeDefaults() {
+        val malformed = JSONObject().put("id", "m").put("url", "https://m.example")
+            .put("trackOnly", "invalid").put("onDemandOnly", JSONObject.NULL)
+            .put("allowedSigningCertHashes", "null").put("minUpdateAgeDays", "bad")
+            .put("versionSource", "undefined").put("installedVersionMatch", "   ")
+            .put("apkFilterInvert", 42).put("fallbackToOlderReleases", JSONObject.NULL)
+            .put("consecutiveFailedChecks", "oops").put("latestVersionChangedAt", "none")
+            .put("lastSuccessAt", "null").put("updateHealthDismissedVersion", JSONObject.NULL)
+            .put("availableApkUrls", "not-an-array").put("preferredApkIndex", -3)
+        val parsed = AppStore.appFromJson(malformed)
+        assertFalse(parsed.trackOnly)
+        assertFalse(parsed.onDemandOnly)
+        assertNull(parsed.allowedSigningCertHashes)
+        assertNull(parsed.minUpdateAgeDays)
+        assertNull(parsed.versionSource)
+        assertNull(parsed.installedVersionMatch)
+        assertFalse(parsed.apkFilterInvert)
+        assertTrue(parsed.fallbackToOlderReleases)
+        assertEquals(0, parsed.consecutiveFailedChecks)
+        assertNull(parsed.latestVersionChangedAt)
+        assertNull(parsed.lastSuccessAt)
+        assertNull(parsed.updateHealthDismissedVersion)
+        assertEquals(emptyList<String>(), parsed.availableApkUrls)
+        assertEquals(0, parsed.preferredApkIndex)
+        assertEquals(0, AppStore.settingsFromJson(JSONObject().put("minUpdateAgeDays", "invalid")).minUpdateAgeDays)
+
+        val compatible = JSONArray().put(JSONObject().put("url", "https://m.example")
+            .put("additionalSettings", JSONObject().put("minUpdateAgeDays", "bad")
+                .put("fallbackToOlderReleases", JSONObject.NULL).put("trackOnly", "invalid")))
+        val restored = BackupCodec.decode(compatible.toString(), emptyList()).apps.single()
+        assertNull(restored.minUpdateAgeDays)
+        assertTrue(restored.fallbackToOlderReleases)
+        assertFalse(restored.trackOnly)
     }
 }

@@ -45,6 +45,13 @@ object BackupCodec {
             app.versionRegex?.let { put("versionExtractionRegEx", it) }
             app.apkFilterRegex?.let { put("apkFilterRegEx", it) }
             cleanTextOrNull(app.packageName)?.let { put("appId", it) }
+            put("trackOnly", app.trackOnly)
+            app.minUpdateAgeDays?.let { put("minUpdateAgeDays", it) }
+            put("apkFilterInvert", app.apkFilterInvert)
+            put("fallbackToOlderReleases", app.fallbackToOlderReleases)
+            app.versionSource?.let { put("versionSource", it) }
+            app.installedVersionMatch?.let { put("installedVersionMatch", it) }
+            app.allowedSigningCertHashes?.let { put("allowedSigningCertHashes", it) }
         }
         return JSONObject().apply {
             put("id", app.id)
@@ -125,6 +132,13 @@ object BackupCodec {
             versionRegex = additional.text("versionExtractionRegEx"),
             apkFilterRegex = additional.text("apkFilterRegEx"),
             pinned = record.optBoolean("pinned", false),
+            trackOnly = additional.optBoolean("trackOnly", false),
+            allowedSigningCertHashes = cleanTextOrNull(additional.text("allowedSigningCertHashes")),
+            minUpdateAgeDays = additional.intOrNull("minUpdateAgeDays")?.coerceAtLeast(0),
+            versionSource = cleanTextOrNull(additional.text("versionSource")),
+            installedVersionMatch = cleanTextOrNull(additional.text("installedVersionMatch")),
+            apkFilterInvert = additional.optBoolean("apkFilterInvert", false),
+            fallbackToOlderReleases = additional.optBoolean("fallbackToOlderReleases", true),
         )
     }
 }

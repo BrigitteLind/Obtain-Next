@@ -1,6 +1,7 @@
 package dev.bikram.obtainnext.data
 
 import dev.bikram.obtainnext.R
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -33,6 +34,16 @@ object HttpClient {
 
 /** Resolves release metadata (version, APK link, notes...) from the supported sources. */
 object SourceResolver {
+
+    /**
+     * Device ABI preference (Build.SUPPORTED_ABIS). Overridable in JVM tests; a missing
+     * Android runtime yields an empty list, which disables ABI filtering rather than crashing.
+     */
+    internal var deviceAbisProvider: () -> List<String> = {
+        runCatching { Build.SUPPORTED_ABIS.toList() }.getOrDefault(emptyList())
+    }
+
+    fun deviceSupportedAbis(): List<String> = runCatching { deviceAbisProvider() }.getOrDefault(emptyList())
 
     private val GITHUB_RE = Regex("^https?://(?:www\\.)?github\\.com/([a-z0-9_-]+)/([a-z0-9_.-]+)(?=[/?#]|$)", RegexOption.IGNORE_CASE)
     private val GITLAB_RE = Regex("^https?://(?:www\\.)?gitlab\\.com/(.+?)(?:/-/.*)?$", RegexOption.IGNORE_CASE)
@@ -185,34 +196,75 @@ object SourceResolver {
         return match.groupValues.getOrNull(1)?.takeIf { it.isNotEmpty() } ?: match.value
     }
 
-    private fun matchesApkFilter(name: String, regex: String?): Boolean {
-        if (regex.isNullOrBlank()) return true
-        return try {
-            Regex(regex, RegexOption.IGNORE_CASE).containsMatchIn(name)
-        } catch (e: Exception) {
-            throw SourceException(AppStrings.get(R.string.err_invalid_apk_filter_regex, e.message ?: ""))
-        }
-    }
-
-    private fun scoreApk(name: String): Int {
-        val n = name.lowercase()
-        var s = 0
-        if (n.contains("arm64") || n.contains("aarch64") || n.contains("arm64-v8a")) s += 100
-        if (n.contains("universal") || n.contains("noarch") || n.contains("all")) s += 60
-        if (n.contains("armeabi") || n.contains("armv7") || n.contains("arm-v7") ||
-            Regex("(^|[^a-z0-9])arm([^a-z0-9]|$)").containsMatchIn(n)
-        ) s -= 50
-        if (n.contains("x86") || n.contains("x64")) s -= 80
-        if (n.contains("debug")) s -= 20
-        return s
-    }
-
     private data class Apk(val name: String, val url: String, val size: Long? = null)
 
-    private fun chooseApk(candidates: List<Apk>, filter: String?): Apk? = candidates.asSequence()
-        .filter { it.name.substringBefore('?').endsWith(".apk", ignoreCase = true) }
-        .filter { it.url.toHttpUrlOrNull() != null && matchesApkFilter(it.name, filter) }
-        .maxByOrNull { scoreApk(it.name) }
+    private fun selectApks(app: TrackedApp, candidates: List<Apk>): List<ApkCandidate> =
+        ApkSelection.select(
+            deviceSupportedAbis(),
+            candidates.map { ApkCandidate(it.name, it.url, it.size) },
+            app.apkFilterRegex,
+            app.apkFilterInvert,
+        )
+
+    /**
+     * Picks the first release with a compatible APK, honoring [TrackedApp.fallbackToOlderReleases].
+     * Returns the selected release, its APK candidates, and the number of newer releases skipped
+     * because none of their APKs matched ABI/filter constraints (used by update health).
+     *
+     * A track-only app is informational and may have no installable APK at all. When no release
+     * exposes a compatible APK it keeps the newest (already filtered and sorted) release's
+     * metadata with an empty candidate list instead of failing the check. Non-track-only apps
+     * keep the existing errors and fallback semantics.
+     */
+    private fun <T> List<T>.selectReleaseApks(
+        app: TrackedApp,
+        candidatesOf: (T) -> List<Apk>,
+    ): Triple<T, List<ApkCandidate>, Int> {
+        val abis = deviceSupportedAbis()
+        var inspected = 0
+        for (item in this) {
+            inspected++
+            val apks = ApkSelection.select(
+                abis,
+                candidatesOf(item).map { ApkCandidate(it.name, it.url, it.size) },
+                app.apkFilterRegex,
+                app.apkFilterInvert,
+            )
+            if (apks.isNotEmpty()) return Triple(item, apks, inspected - 1)
+            if (!app.fallbackToOlderReleases) break
+        }
+        if (app.trackOnly && isNotEmpty()) {
+            // Metadata-only success: null APK URLs are derived from the empty candidate list by
+            // each source, and the newest release is what a track-only entry follows.
+            return Triple(first(), emptyList(), 0)
+        }
+        val reason = if (!app.fallbackToOlderReleases && inspected <= 1) {
+            R.string.apk_err_fallback_disabled
+        } else {
+            R.string.apk_err_no_compatible
+        }
+        throw SourceException(AppStrings.get(reason))
+    }
+
+    /**
+     * Single-candidate sources (F-Droid, direct APK links) still honor the asset filter/invert.
+     * Returns null only for a track-only app whose single candidate is incompatible, so the
+     * caller can build a metadata-only release. Everyone else keeps the original error.
+     */
+    private fun matchingSingleApkOrNull(app: TrackedApp, candidate: Apk): ApkCandidate? {
+        val apks = selectApks(app, listOf(candidate))
+        if (apks.isEmpty()) {
+            if (app.trackOnly) return null
+            throw SourceException(AppStrings.get(
+                if (app.apkFilterRegex.isNullOrBlank() && !app.apkFilterInvert) {
+                    R.string.apk_err_no_compatible
+                } else {
+                    R.string.err_no_apk_filter_match
+                },
+            ))
+        }
+        return apks.first()
+    }
 
     // ----------------------------------------------------------- GitHub
 
@@ -228,30 +280,32 @@ object SourceResolver {
         fun date(release: JSONObject) = release.s("published_at").ifBlank { release.s("created_at") }
         val releases = (0 until json.length()).mapNotNull { json.optJSONObject(it) }
             .filter { !it.optBoolean("draft", false) && (app.includePrereleases || !it.optBoolean("prerelease", false)) }
+            .filter { it.s("tag_name").isNotBlank() }
             .sortedByDescending { date(it) }
 
-        for (rel in releases) {
-            val tag = rel.s("tag_name").takeIf { it.isNotBlank() } ?: continue
-            val assetsArr = rel.optJSONArray("assets") ?: continue
-            val assets = (0 until assetsArr.length()).mapNotNull { j ->
+        val (rel, apks, skippedNewer) = releases.selectReleaseApks(app) { candidate ->
+            val assetsArr = candidate.optJSONArray("assets") ?: return@selectReleaseApks emptyList()
+            (0 until assetsArr.length()).mapNotNull { j ->
                 val a = assetsArr.optJSONObject(j) ?: return@mapNotNull null
-                val name = a.s("name")
-                val url = a.s("browser_download_url")
-                Apk(name, url, a.optLong("size").takeIf { it > 0 })
+                Apk(a.s("name"), a.s("browser_download_url"), a.optLong("size").takeIf { it > 0 })
             }
-            val apk = chooseApk(assets, app.apkFilterRegex) ?: continue
-            return AppRelease(
-                version = applyVersionRegex(tag, app.versionRegex),
-                apkUrl = apk.url,
-                name = repo,
-                author = owner,
-                notes = rel.s("body").takeIf { it.isNotBlank() },
-                releaseDate = date(rel).take(10).takeIf { it.isNotBlank() },
-                iconUrl = "https://github.com/$owner.png?size=200",
-                apkSize = apk.size,
-            )
         }
-        throw SourceException(AppStrings.get(R.string.err_no_matching_apk, "$owner/$repo"))
+        val preferred = apks.firstOrNull()
+        // GitHub's releases endpoint does not expose the repository's archived flag; reading it
+        // would require a second API call per check, so ARCHIVED remains a known capability gap.
+        return AppRelease(
+            version = applyVersionRegex(rel.s("tag_name"), app.versionRegex),
+            apkUrl = preferred?.url,
+            apkUrls = apks.map { it.url },
+            name = repo,
+            author = owner,
+            notes = rel.s("body").takeIf { it.isNotBlank() },
+            releaseDate = date(rel).take(10).takeIf { it.isNotBlank() },
+            iconUrl = "https://github.com/$owner.png?size=200",
+            apkSize = preferred?.size,
+            isArchived = rel.optBoolean("archived", false),
+            newerReleasesFilteredOut = skippedNewer,
+        )
     }
 
     // ---------------------------------------------------------- F-Droid
@@ -300,9 +354,12 @@ object SourceResolver {
                 .find(html)?.groupValues?.get(1)?.let { stripHtml(it) }?.takeIf { it.isNotBlank() }
         }
 
+        val apkUrl = "https://f-droid.org/repo/${pkg}_$bestCode.apk"
+        val preferred = matchingSingleApkOrNull(app, Apk("${pkg}_$bestCode.apk", apkUrl))
         return AppRelease(
             version = version,
-            apkUrl = "https://f-droid.org/repo/${pkg}_$bestCode.apk",
+            apkUrl = preferred?.url,
+            apkUrls = listOfNotNull(preferred?.url),
             name = name,
             author = "F-Droid",
             packageName = pkg,
@@ -310,7 +367,7 @@ object SourceResolver {
             notes = notes,
             releaseDate = null,
             iconUrl = iconUrl,
-            apkSize = null,
+            apkSize = preferred?.size,
         )
     }
 
@@ -324,31 +381,32 @@ object SourceResolver {
         val arr = JSONArray(get("https://gitlab.com/api/v4/projects/$encoded/releases?per_page=30"))
         if (arr.length() == 0) throw SourceException(AppStrings.get(R.string.err_no_releases, path))
 
-        for (i in 0 until arr.length()) {
-            val rel = arr.optJSONObject(i) ?: continue
-            val tag = rel.s("tag_name").ifBlank { rel.s("name") }
-            if (tag.isBlank()) continue
-            val assets = rel.optJSONObject("assets")?.optJSONArray("links") ?: JSONArray()
-            val candidates = (0 until assets.length()).mapNotNull { j ->
+        val releases = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
+            .filter { it.s("tag_name").ifBlank { it.s("name") }.isNotBlank() }
+            .sortedByDescending { it.s("released_at").ifBlank { it.s("created_at") } }
+        val (rel, apks, skippedNewer) = releases.selectReleaseApks(app) { candidate ->
+            val assets = candidate.optJSONObject("assets")?.optJSONArray("links") ?: JSONArray()
+            (0 until assets.length()).mapNotNull { j ->
                 val a = assets.optJSONObject(j) ?: return@mapNotNull null
                 val n = a.s("name")
                 val u = a.s("direct_asset_url").ifBlank { a.s("url") }
                 val fileName = n.takeIf { it.endsWith(".apk", true) } ?: u.substringBefore('?').substringAfterLast('/')
                 Apk(fileName, u)
             }
-            val apk = chooseApk(candidates, app.apkFilterRegex) ?: continue
-            val segments = path.split('/')
-            return AppRelease(
-                version = applyVersionRegex(tag, app.versionRegex),
-                apkUrl = apk.url,
-                name = segments.last(),
-                author = segments.dropLast(1).joinToString("/").ifBlank { "GitLab" },
-                notes = rel.s("description").takeIf { it.isNotBlank() },
-                releaseDate = rel.s("released_at").take(10).takeIf { it.isNotBlank() },
-                iconUrl = null,
-            )
         }
-        throw SourceException(AppStrings.get(R.string.err_no_matching_apk, path))
+        val preferred = apks.firstOrNull()
+        val segments = path.split('/')
+        return AppRelease(
+            version = applyVersionRegex(rel.s("tag_name").ifBlank { rel.s("name") }, app.versionRegex),
+            apkUrl = preferred?.url,
+            apkUrls = apks.map { it.url },
+            name = segments.last(),
+            author = segments.dropLast(1).joinToString("/").ifBlank { "GitLab" },
+            notes = rel.s("description").takeIf { it.isNotBlank() },
+            releaseDate = rel.s("released_at").take(10).takeIf { it.isNotBlank() },
+            iconUrl = null,
+            newerReleasesFilteredOut = skippedNewer,
+        )
     }
 
     // --------------------------------------------------------- Codeberg
@@ -362,31 +420,31 @@ object SourceResolver {
 
         val releases = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }
             .filter { !it.optBoolean("draft", false) && (app.includePrereleases || !it.optBoolean("prerelease", false)) }
+            .filter { it.s("tag_name").ifBlank { it.s("name") }.isNotBlank() }
             .sortedByDescending { it.s("published_at").ifBlank { it.s("created_at") } }
 
-        for (rel in releases) {
-            val tag = rel.s("tag_name").ifBlank { rel.s("name") }
-            if (tag.isBlank()) continue
-            val assets = rel.optJSONArray("assets") ?: JSONArray()
-            val candidates = (0 until assets.length()).mapNotNull { j ->
+        val (rel, apks, skippedNewer) = releases.selectReleaseApks(app) { candidate ->
+            val assets = candidate.optJSONArray("assets") ?: JSONArray()
+            (0 until assets.length()).mapNotNull { j ->
                 val a = assets.optJSONObject(j) ?: return@mapNotNull null
                 val n = a.s("name")
                 val u = a.s("browser_download_url").ifBlank { a.s("url") }
                 Apk(n, u, a.optLong("size").takeIf { it > 0 })
             }
-            val apk = chooseApk(candidates, app.apkFilterRegex) ?: continue
-            return AppRelease(
-                version = applyVersionRegex(tag, app.versionRegex),
-                apkUrl = apk.url,
-                apkSize = apk.size,
-                name = repo,
-                author = owner,
-                notes = rel.s("body").takeIf { it.isNotBlank() },
-                releaseDate = rel.s("published_at").ifBlank { rel.s("created_at") }.take(10).takeIf { it.isNotBlank() },
-                iconUrl = null,
-            )
         }
-        throw SourceException(AppStrings.get(R.string.err_no_matching_apk, "$owner/$repo"))
+        val preferred = apks.firstOrNull()
+        return AppRelease(
+            version = applyVersionRegex(rel.s("tag_name").ifBlank { rel.s("name") }, app.versionRegex),
+            apkUrl = preferred?.url,
+            apkUrls = apks.map { it.url },
+            apkSize = preferred?.size,
+            name = repo,
+            author = owner,
+            notes = rel.s("body").takeIf { it.isNotBlank() },
+            releaseDate = rel.s("published_at").ifBlank { rel.s("created_at") }.take(10).takeIf { it.isNotBlank() },
+            iconUrl = null,
+            newerReleasesFilteredOut = skippedNewer,
+        )
     }
 
     // ------------------------------------------------------- Direct APK
@@ -421,15 +479,17 @@ object SourceResolver {
             val version = extractVersionFromName(fileName)
                 ?: ("build-" + Integer.toHexString((etag ?: lastMod ?: finalUrl).hashCode()).take(8))
             val displayName = cleanNameFromFile(fileName).ifBlank { "Direct APK" }
+            val preferred = matchingSingleApkOrNull(app, Apk(fileName, finalUrl, size))
             return AppRelease(
                 version = applyVersionRegex(version, app.versionRegex),
-                apkUrl = finalUrl,
+                apkUrl = preferred?.url,
+                apkUrls = listOfNotNull(preferred?.url),
                 name = displayName,
                 author = runCatching { URI(finalUrl).host ?: "" }.getOrDefault(""),
                 notes = null,
                 releaseDate = lastMod,
                 iconUrl = null,
-                apkSize = size,
+                apkSize = preferred?.size,
             )
         }
     }
@@ -445,11 +505,22 @@ object SourceResolver {
         val links = hrefRe.findAll(html).mapNotNull { m ->
             runCatching { base.resolve(m.groupValues[1].replace("&amp;", "&")).toString() }.getOrNull()
         }.distinct().toList()
-        if (links.isEmpty()) throw SourceException(AppStrings.get(R.string.err_no_apk_link))
+        // A track-only HTML entry may legitimately have no APK link at all; it still resolves the
+        // page's version/title/icon metadata. Other apps keep the original error.
+        if (links.isEmpty() && !app.trackOnly) throw SourceException(AppStrings.get(R.string.err_no_apk_link))
 
         val candidates = links.map { Apk(it.substringBefore('?').substringAfterLast('/'), it) }
-        val chosen = chooseApk(candidates, app.apkFilterRegex)
-            ?: throw SourceException(AppStrings.get(R.string.err_no_apk_filter_match))
+        val chosen = selectApks(app, candidates)
+        if (chosen.isEmpty() && !app.trackOnly) {
+            throw SourceException(AppStrings.get(
+                if (app.apkFilterRegex.isNullOrBlank() && !app.apkFilterInvert) {
+                    R.string.apk_err_no_compatible
+                } else {
+                    R.string.err_no_apk_filter_match
+                },
+            ))
+        }
+        val preferred = chosen.firstOrNull()
 
         val og = Regex("""property=["']og:title["']\s+content=["']([^"']+)["']""").find(html)?.groupValues?.get(1)
         val titleTag = Regex("""<title[^>]*>([^<]+)</title>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)
@@ -457,7 +528,11 @@ object SourceResolver {
 
         val version = applyVersionRegex(html.take(200_000), app.versionRegex)
             .takeIf { !app.versionRegex.isNullOrBlank() && it != html.take(200_000) }
-            ?: extractVersionFromName(chosen.name)
+            ?: preferred?.name?.let(::extractVersionFromName)
+            ?: links.asSequence()
+                .map { it.substringBefore('?').substringAfterLast('/') }
+                .mapNotNull(::extractVersionFromName)
+                .firstOrNull()
             ?: "latest"
 
         val iconHref = Regex("""<link[^>]+rel=["'](?:shortcut )?icon["'][^>]*href=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
@@ -467,7 +542,8 @@ object SourceResolver {
 
         return AppRelease(
             version = version,
-            apkUrl = chosen.url,
+            apkUrl = preferred?.url,
+            apkUrls = chosen.map { it.url },
             name = name,
             author = base.host.orEmpty(),
             notes = null,

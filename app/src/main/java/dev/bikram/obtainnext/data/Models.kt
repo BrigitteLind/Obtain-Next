@@ -43,12 +43,36 @@ data class TrackedApp(
     val addedAt: Long = System.currentTimeMillis(),
     val lastCheckedAt: Long? = null,
     val lastError: String? = null,
+    /** Track releases for information only; do not offer download/install in Obtain-Next. */
+    val trackOnly: Boolean = false,
+    /** Exclude from automatic and bulk checks; check only when explicitly requested. */
+    val onDemandOnly: Boolean = false,
+    /** Uppercase colon-separated SHA-256 signing cert hashes; null learns from the installed app. */
+    val allowedSigningCertHashes: String? = null,
+    /** Per-app minimum release age in days; null follows [Settings.minUpdateAgeDays]. */
+    val minUpdateAgeDays: Int? = null,
+    /** "source"|"releaseTitle"|"releaseDate"|"apk"|"pseudo"; null uses the default "source". */
+    val versionSource: String? = null,
+    /** "versionName"|"versionCode"|"off"; null uses the default "versionName". */
+    val installedVersionMatch: String? = null,
+    /** Exclude APKs matching [apkFilterRegex] instead of including only matches. */
+    val apkFilterInvert: Boolean = false,
+    /** Check older releases when the latest release has no compatible APK. */
+    val fallbackToOlderReleases: Boolean = true,
+    val consecutiveFailedChecks: Int = 0,
+    val latestVersionChangedAt: Long? = null,
+    val lastSuccessAt: Long? = null,
+    val updateHealthDismissedVersion: String? = null,
+    /** All compatible APK URLs resolved for the current release, in preference order. */
+    val availableApkUrls: List<String> = emptyList(),
+    val preferredApkIndex: Int = 0,
 )
 
 /** Result of resolving a source for an app. */
 data class AppRelease(
     val version: String,
-    val apkUrl: String,
+    /** Preferred download URL; null for a metadata-only release (e.g. a track-only check). */
+    val apkUrl: String?,
     val name: String,
     val author: String,
     val packageName: String? = null,
@@ -57,6 +81,11 @@ data class AppRelease(
     val releaseDate: String? = null,
     val iconUrl: String? = null,
     val apkSize: Long? = null,
+    /** All compatible APK URLs for this release, ordered by preference; [apkUrl] is the first. */
+    val apkUrls: List<String> = emptyList(),
+    val releaseDateEpoch: Long? = null,
+    val isArchived: Boolean = false,
+    val newerReleasesFilteredOut: Int = 0,
 )
 
 /** User settings (persisted as JSON). */
@@ -91,6 +120,8 @@ data class Settings(
     val topBarExpandable: Boolean = true,
     /** Appearance: use denser app cards on the home list. */
     val cardCompact: Boolean = false,
+    /** Minimum age in days before a newly published release may be offered as an update. */
+    val minUpdateAgeDays: Int = 0,
 )
 
 /** Supported APK installation backends. */

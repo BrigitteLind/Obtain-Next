@@ -32,7 +32,9 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
         AppStrings.init(context)
         AppStrings.setLanguage(store.settings.value.language)
         val tokenStore = GitHubTokenStore(context)
-        val results = checkInOrder(store.apps.value) { app ->
+        // Track-only apps are informational and on-demand apps are checked only when explicitly requested.
+        val candidates = store.apps.value.filter { !it.onDemandOnly && !it.trackOnly }
+        val results = checkInOrder(candidates) { app ->
             ensureActive()
             if (!store.settings.value.backgroundChecks) return@checkInOrder CheckResult(app, "disabled")
             val release = try {
@@ -40,20 +42,27 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
                 SourceResolver.fetch(app, token)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
-                // Never put raw request/response details into persistent worker state.
-                null
+            } catch (e: Exception) {
+                // SourceException carries localized, sanitized detail; avoid raw parser exceptions.
+                val detail = (e as? SourceException)?.message
+                val error = detail ?: AppStrings.get(R.string.msg_check_failed_short)
+                var report = CheckResult(app, error)
+                store.update(app.id) { current ->
+                    if (current != app || !store.settings.value.backgroundChecks) return@update current
+                    current.copy(
+                        lastCheckedAt = System.currentTimeMillis(),
+                        lastError = error,
+                        consecutiveFailedChecks = current.consecutiveFailedChecks + 1,
+                    ).also { report = CheckResult(it, error) }
+                }
+                return@checkInOrder report
             }
             ensureActive()
-            val error = if (release == null) AppStrings.get(R.string.msg_check_failed_short) else null
             var result = CheckResult(app, "stale")
             store.update(app.id) { current ->
                 // Do not overwrite a newer manual check, edit or installation during the fetch.
                 if (current != app || !store.settings.value.backgroundChecks) return@update current
-                val updated = if (release != null) current.withRelease(release)
-                else current.copy(lastCheckedAt = System.currentTimeMillis(), lastError = error)
-                result = CheckResult(updated, error)
-                updated
+                current.withRelease(release, store.settings.value.minUpdateAgeDays).also { result = CheckResult(it, null) }
             }
             result
         }
@@ -66,13 +75,16 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             if (error != null || current[app.id] != app) continue
             val pkg = cleanTextOrNull(app.packageName) ?: continue
             val installed = context.packageManager.installedVersionOf(pkg)
-            if (app.shouldNotify(installed, history.getString(pkg, null))) pending[pkg] = app
+            val installedCode = context.packageManager.installedVersionCodeOf(pkg)
+            if (app.shouldNotify(installed, history.getString(pkg, null), installedCode, app.installedVersionMatch)) {
+                pending[pkg] = app
+            }
         }
         ensureActive()
         pending.values.retainAll(store.apps.value.toSet())
         if (pending.isNotEmpty() && store.settings.value.backgroundChecks && postUpdates(pending.values)) {
             val editor = history.edit()
-            pending.forEach { (pkg, app) -> editor.putString(pkg, app.latestVersion) }
+            pending.forEach { (pkg, app) -> editor.putString(pkg, app.notificationVersionKey()) }
             editor.apply()
         }
         // A temporary outage may affect all sources. Avoid a retry loop on permanent failures.
@@ -134,6 +146,33 @@ class UpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker
     }
 }
 
-internal fun TrackedApp.shouldNotify(installed: String?, lastNotified: String?): Boolean =
-    lastError == null && cleanTextOrNull(latestVersion) != cleanTextOrNull(lastNotified) &&
-        updateStatus(installed) == UpdateStatus.UPDATE_AVAILABLE
+/**
+ * The value remembered in the notification history. In versionCode mode the numeric versionCode
+ * identifies the release that was announced, otherwise the remote version string does.
+ */
+internal fun TrackedApp.notificationVersionKey(
+    match: InstalledVersionMatch = InstalledVersionMatch.from(installedVersionMatch),
+): String? = if (match == InstalledVersionMatch.VERSION_CODE && latestVersionCode != null) {
+    latestVersionCode.toString()
+} else {
+    cleanTextOrNull(latestVersion)
+}
+
+/**
+ * Whether a background check should announce this app. Uses the same installed-version strategy
+ * as the UI: [installedVersionMatch] (or the per-app persisted preference) is honored, "off" never
+ * notifies, and versionCode mode compares numbers and de-duplicates by the remote versionCode.
+ */
+internal fun TrackedApp.shouldNotify(
+    installed: String?,
+    lastNotified: String?,
+    installedVersionCode: Long? = null,
+    installedVersionMatch: String? = null,
+): Boolean {
+    if (trackOnly || onDemandOnly || lastError != null) return false
+    val match = InstalledVersionMatch.from(installedVersionMatch ?: this.installedVersionMatch)
+    if (match == InstalledVersionMatch.OFF) return false
+    val key = notificationVersionKey(match)
+    if (key != null && key == cleanTextOrNull(lastNotified)) return false
+    return updateStatus(installed, match, installedVersionCode) == UpdateStatus.UPDATE_AVAILABLE
+}

@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,8 @@ import dev.bikram.obtainnext.ObtainXViewModel
 import dev.bikram.obtainnext.R
 import dev.bikram.obtainnext.data.AppUiState
 import dev.bikram.obtainnext.data.UpdateStatus
+import dev.bikram.obtainnext.data.HealthReason
+import dev.bikram.obtainnext.data.UpdateHealthReport
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -72,7 +75,18 @@ fun AppListContent(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val updateCount = states.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
+    val healthReports by vm.healthReports.collectAsState()
+    var attentionOnly by rememberSaveable { mutableStateOf(false) }
+    val visibleStates = remember(states, healthReports, attentionOnly) {
+        states.filter { state ->
+            !state.app.onDemandOnly &&
+                (!attentionOnly || healthReports[state.app.id]?.needsAttention == true)
+        }
+    }
+    val attentionCount = states.count {
+        !it.app.onDemandOnly && healthReports[it.app.id]?.needsAttention == true
+    }
+    val updateCount = visibleStates.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
     val colors = MiuixTheme.colorScheme
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -80,8 +94,8 @@ fun AppListContent(
 
     val subtitle = when {
         states.isEmpty() -> stringResource(R.string.apps_subtitle_empty)
-        updateCount > 0 -> stringResource(R.string.apps_subtitle_updates, states.size, updateCount)
-        else -> stringResource(R.string.apps_subtitle_ok, states.size)
+        updateCount > 0 -> stringResource(R.string.apps_subtitle_updates, visibleStates.size, updateCount)
+        else -> stringResource(R.string.apps_subtitle_ok, visibleStates.size)
     }
     val searchLabel = stringResource(R.string.search_hint)
     val rail = LocalNavigationRail.current
@@ -170,18 +184,41 @@ fun AppListContent(
                             overscrollEffect = null,
                             contentPadding = contentPadding,
                         ) {
-                            if (states.isEmpty()) {
+                            if (visibleStates.isEmpty()) {
                                 item(key = "empty") {
                                     EmptyState(onGoAdd)
                                 }
                             } else {
-                                items(states, key = { it.app.id }) { state ->
+                                item(key = "health_filter") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        TextButton(
+                                            text = stringResource(R.string.health_section_title),
+                                            onClick = { attentionOnly = !attentionOnly },
+                                            enabled = attentionCount > 0 || attentionOnly,
+                                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                            textStyle = MiuixTheme.textStyles.footnote1,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = "$attentionCount",
+                                            style = MiuixTheme.textStyles.footnote2,
+                                            color = colors.onSurfaceVariantSummary,
+                                        )
+                                    }
+                                }
+                                items(visibleStates, key = { it.app.id }) { state ->
                                     AppCard(
                                         state = state,
                                         compact = cardCompact,
                                         downloading = downloading.contains(state.app.id),
                                         progress = progress[state.app.id],
                                         busy = busyInstalling.contains(state.app.id),
+                                        health = healthReports[state.app.id],
                                         onClick = { onOpenDetail(state.app.id) },
                                         onAction = {
                                             when (state.status) {
@@ -224,6 +261,7 @@ fun AppListContent(
             ) { query ->
                 SearchResults(
                     states = states,
+                    healthReports = healthReports,
                     query = query,
                     topPadding = statusBarTop + searchTopPadding() + 84.dp,
                     bottomPadding = bottomPadding,
@@ -240,6 +278,7 @@ fun AppListContent(
 @Composable
 private fun SearchResults(
     states: List<AppUiState>,
+    healthReports: Map<String, UpdateHealthReport>,
     query: String,
     topPadding: Dp,
     bottomPadding: Dp,
@@ -313,6 +352,9 @@ private fun SearchResults(
                             text = listOfNotNull(
                                 state.app.author.takeIf { it.isNotBlank() },
                                 state.app.latestVersion ?: state.installedVersion,
+                                stringResource(R.string.track_badge_only).takeIf { state.app.trackOnly },
+                                stringResource(R.string.track_badge_on_demand).takeIf { state.app.onDemandOnly },
+                                healthBadgeText(healthReports[state.app.id]),
                             ).joinToString(" · ").ifBlank { state.app.url },
                             style = MiuixTheme.textStyles.footnote2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
@@ -396,6 +438,7 @@ private fun AppCard(
     downloading: Boolean,
     progress: Float?,
     busy: Boolean,
+    health: UpdateHealthReport?,
     onClick: () -> Unit,
     onAction: () -> Unit,
 ) {
@@ -433,6 +476,30 @@ private fun AppCard(
                             contentDescription = stringResource(R.string.cd_pinned),
                             modifier = Modifier.size(14.dp),
                             tint = colors.primary,
+                        )
+                    }
+                    if (app.trackOnly) {
+                        Spacer(Modifier.width(4.dp))
+                        StatusBadge(
+                            text = stringResource(R.string.track_badge_only),
+                            container = colors.secondaryContainer,
+                            content = colors.onSecondaryContainer,
+                        )
+                    }
+                    if (app.onDemandOnly) {
+                        Spacer(Modifier.width(4.dp))
+                        StatusBadge(
+                            text = stringResource(R.string.track_badge_on_demand),
+                            container = colors.secondaryContainer,
+                            content = colors.onSecondaryContainer,
+                        )
+                    }
+                    healthBadgeText(health)?.let { badge ->
+                        Spacer(Modifier.width(4.dp))
+                        StatusBadge(
+                            text = badge,
+                            container = colors.errorContainer,
+                            content = colors.onErrorContainer,
                         )
                     }
                 }
@@ -544,7 +611,7 @@ private fun AppCard(
                     )
                 }
 
-                state.status == UpdateStatus.UPDATE_AVAILABLE -> {
+                state.status == UpdateStatus.UPDATE_AVAILABLE && !app.trackOnly -> {
                     Button(
                         onClick = onAction,
                         minHeight = 34.dp,
@@ -566,7 +633,7 @@ private fun AppCard(
                     }
                 }
 
-                state.status == UpdateStatus.NOT_INSTALLED && app.latestApkUrl != null -> {
+                state.status == UpdateStatus.NOT_INSTALLED && app.latestApkUrl != null && !app.trackOnly -> {
                     Button(
                         onClick = onAction,
                         minHeight = 34.dp,
@@ -600,4 +667,13 @@ private fun AppCard(
             }
         }
     }
+}
+
+@Composable
+private fun healthBadgeText(health: UpdateHealthReport?): String? = when {
+    health == null || health.dismissed -> null
+    HealthReason.FAILED_CHECKS in health.activeReasons -> stringResource(R.string.health_badge_failing)
+    HealthReason.STALE_VERSION in health.activeReasons || health.noSuccessfulCheck ->
+        stringResource(R.string.health_badge_stale)
+    else -> null
 }

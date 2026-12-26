@@ -12,6 +12,7 @@ import dev.bikram.obtainnext.data.AppStore
 import dev.bikram.obtainnext.data.AppStrings
 import dev.bikram.obtainnext.data.AppUiState
 import dev.bikram.obtainnext.data.BackupCodec
+import dev.bikram.obtainnext.data.InstalledCandidate
 import dev.bikram.obtainnext.data.CheckResult
 import dev.bikram.obtainnext.data.GitHubTokenStore
 import dev.bikram.obtainnext.data.InstallBatch
@@ -31,15 +32,23 @@ import dev.bikram.obtainnext.data.SourceResolver
 import dev.bikram.obtainnext.data.SourceType
 import dev.bikram.obtainnext.data.ThirdPartyInstaller
 import dev.bikram.obtainnext.data.TrackedApp
+import dev.bikram.obtainnext.data.UpdateHealthReport
 import dev.bikram.obtainnext.data.UpdateStatus
 import dev.bikram.obtainnext.data.UpdateWorker
 import dev.bikram.obtainnext.data.canInstall
 import dev.bikram.obtainnext.data.checkInOrder
 import dev.bikram.obtainnext.data.cleanTextOrNull
+import dev.bikram.obtainnext.data.bulkSourcesFromPackages
+import dev.bikram.obtainnext.data.filterInstalledCandidates
+import dev.bikram.obtainnext.data.installedVersionCodeOf
 import dev.bikram.obtainnext.data.installedVersionOf
+import dev.bikram.obtainnext.data.normalizeBulkSource
 import dev.bikram.obtainnext.data.sameSourceAs
 import dev.bikram.obtainnext.data.sortApps
 import dev.bikram.obtainnext.data.uiState
+import dev.bikram.obtainnext.data.uniqueBulkUrls
+import dev.bikram.obtainnext.data.parseBulkUrls
+import dev.bikram.obtainnext.data.updateHealth
 import dev.bikram.obtainnext.data.withRelease
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +75,13 @@ sealed interface UiEvent {
 
 data class UpdateReport(val installed: Int, val failures: List<String>)
 
+/** Preview of a backup file before selective import. */
+data class BackupPreview(
+    val apps: List<TrackedApp>,
+    val settings: Settings?,
+    val duplicates: Set<String>,
+)
+
 class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = AppStore.get(app)
@@ -75,6 +91,12 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     val hasGitHubToken: StateFlow<Boolean> = _hasGitHubToken
     private val _report = MutableStateFlow<UpdateReport?>(null)
     val report: StateFlow<UpdateReport?> = _report
+    private val _lastReleases = MutableStateFlow<Map<String, AppRelease>>(emptyMap())
+    /** Update-health summary for every tracked app, derived from persisted state and the last release. */
+    val healthReports: StateFlow<Map<String, UpdateHealthReport>> =
+        combine(store.apps, _lastReleases) { list, releases ->
+            list.associate { app -> app.id to app.updateHealth(release = releases[app.id]) }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
     private val installer = Installer(app)
     private val rootInstaller = RootInstaller()
     private val shizukuInstaller = ShizukuInstaller(app)
@@ -90,6 +112,8 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     val downloading: StateFlow<Set<String>> = installer.downloading
 
     val installedVersions = MutableStateFlow<Map<String, String?>>(emptyMap())
+    /** Long versionCodes read live from PackageManager, in step with [installedVersions]. */
+    val installedVersionCodes = MutableStateFlow<Map<String, Long?>>(emptyMap())
     val refreshing = MutableStateFlow(false)
     val checking = MutableStateFlow<Set<String>>(emptySet())
     val busyInstalling = MutableStateFlow<Set<String>>(emptySet())
@@ -115,8 +139,15 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Apps merged with live install state and ordered by the fixed home-list order. */
     val appStates: StateFlow<List<AppUiState>> =
-        combine(store.apps, installedVersions) { list, versions ->
-            sortApps(list.map { it.uiState(versions) })
+        combine(store.apps, installedVersions, installedVersionCodes) { list, versions, codes ->
+            sortApps(list.map { app ->
+                val state = app.uiState(versions, codes)
+                // On-demand apps are hidden from the main list; track-only apps are informational.
+                // Neither may report UPDATE_AVAILABLE, inflate the update badge, or rank as an update.
+                if ((app.onDemandOnly || app.trackOnly) && state.status == UpdateStatus.UPDATE_AVAILABLE) {
+                    state.copy(status = UpdateStatus.UP_TO_DATE)
+                } else state
+            })
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
@@ -151,8 +182,11 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshInstalledVersions() {
         val pm = getApplication<Application>().packageManager
-        installedVersions.value = store.apps.value.mapNotNull { cleanTextOrNull(it.packageName) }
-            .distinct().associateWith(pm::installedVersionOf)
+        val packages = store.apps.value.mapNotNull { cleanTextOrNull(it.packageName) }.distinct()
+        installedVersions.value = packages.associateWith(pm::installedVersionOf)
+        // versionCode matching needs the numeric code from the very same live lookup. It is
+        // kept separate so versionName matching keeps working when the code is unavailable.
+        installedVersionCodes.value = packages.associateWith(pm::installedVersionCodeOf)
     }
 
     fun refreshRootState() {
@@ -251,7 +285,15 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 store.update(app.id) { current ->
                     if (!current.sameSourceAs(app) || current.lastCheckedAt != app.lastCheckedAt) current
-                    else current.withRelease(release).also { result = CheckResult(it) }
+                    else {
+                        val updated = current.withRelease(release, settings.value.minUpdateAgeDays)
+                        val next = if (updated.latestVersion != app.latestVersion) {
+                            updated.copy(updateHealthDismissedVersion = null)
+                        } else updated
+                        _lastReleases.update { it + (app.id to release) }
+                        result = CheckResult(next)
+                        next
+                    }
                 }
             }
             return result
@@ -262,9 +304,14 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.IO) {
                 store.update(app.id) { current ->
                     if (!current.sameSourceAs(app) || current.lastCheckedAt != app.lastCheckedAt) current
-                    else current.copy(lastError = detail, lastCheckedAt = System.currentTimeMillis())
+                    else current.copy(
+                        lastError = detail,
+                        lastCheckedAt = System.currentTimeMillis(),
+                        consecutiveFailedChecks = current.consecutiveFailedChecks + 1,
+                    )
                 }
             }
+            _lastReleases.update { it - app.id }
             return CheckResult(app, detail)
         } finally {
             checking.update { it - app.id }
@@ -281,7 +328,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             val msg = if (error != null) AppStrings.get(R.string.msg_check_failed, error) else {
                 val name = updated.name
                 val latest = updated.latestVersion ?: AppStrings.get(R.string.unknown)
-                when (updated.uiState(installedVersions.value).status) {
+                when (updated.uiState(installedVersions.value, installedVersionCodes.value).status) {
                     UpdateStatus.UPDATE_AVAILABLE -> AppStrings.get(R.string.msg_app_update_available, name, latest)
                     UpdateStatus.UP_TO_DATE -> AppStrings.get(R.string.msg_app_up_to_date, name)
                     UpdateStatus.NOT_INSTALLED -> AppStrings.get(R.string.msg_app_latest, name, latest)
@@ -299,7 +346,10 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         if (!refreshing.compareAndSet(false, true)) return
         viewModelScope.launch {
             try {
-                val results = checkInOrder(apps.value, ::check)
+                val candidates = apps.value.filter { app ->
+                    !app.onDemandOnly && (!install || !app.trackOnly)
+                }
+                val results = checkInOrder(candidates, ::check)
                 refreshInstalledVersions()
                 if (install) {
                     installChecked(results)
@@ -321,7 +371,9 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         val failures = results.mapNotNull { result ->
             result.error?.let { "${result.app.name}: $it" }
         }.toMutableList()
-        val queue = results.filter { it.canInstall(it.app, installedVersions.value) }
+        val queue = results.filter {
+            !it.app.trackOnly && it.canInstall(it.app, installedVersions.value, installedVersionCodes.value)
+        }
         val batch = InstallBatch()
         var installed = 0
         var handedOff: String? = null
@@ -330,7 +382,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
             val app = result.app
             val current = apps.value.find { it.id == app.id } ?: continue
             // Re-check after every system dialog. A version may since have been skipped or installed.
-            if (!result.canInstall(current, installedVersions.value)) continue
+            if (current.trackOnly || !result.canInstall(current, installedVersions.value, installedVersionCodes.value)) continue
             when (val event = coordinator.install(app.id, batch)) {
                 is InstallEvent.Success -> installed++
                 is InstallEvent.HandedOff -> {
@@ -364,6 +416,10 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         versionRegex: String,
         apkFilterRegex: String,
         onResult: (Boolean, String?) -> Unit,
+        trackOnly: Boolean = false,
+        onDemandOnly: Boolean = false,
+        apkFilterInvert: Boolean = false,
+        fallbackToOlderReleases: Boolean = true,
     ) {
         val url = rawUrl.trim()
         if (url.isBlank()) {
@@ -387,9 +443,13 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                     includePrereleases = includePrereleases,
                     versionRegex = versionRegex.trim().takeIf { it.isNotEmpty() },
                     apkFilterRegex = apkFilterRegex.trim().takeIf { it.isNotEmpty() },
+                    trackOnly = trackOnly,
+                    onDemandOnly = onDemandOnly,
+                    apkFilterInvert = apkFilterInvert,
+                    fallbackToOlderReleases = fallbackToOlderReleases,
                 )
                 val rel = fetch(seed)
-                val app = seed.withRelease(rel).copy(
+                val app = seed.withRelease(rel, settings.value.minUpdateAgeDays).copy(
                     name = nameOverride.trim().ifBlank { rel.name.ifBlank { url } },
                     author = rel.author,
                     addedAt = System.currentTimeMillis(),
@@ -413,6 +473,13 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         versionRegex: String,
         apkFilterRegex: String,
         includePrereleases: Boolean,
+        trackOnly: Boolean = false,
+        onDemandOnly: Boolean = false,
+        apkFilterInvert: Boolean = false,
+        fallbackToOlderReleases: Boolean = true,
+        versionSource: String? = null,
+        installedVersionMatch: String? = null,
+        minUpdateAgeDays: Int? = null,
     ) {
         store.update(id) {
             it.copy(
@@ -420,10 +487,66 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                 versionRegex = versionRegex.trim().takeIf { v -> v.isNotEmpty() },
                 apkFilterRegex = apkFilterRegex.trim().takeIf { v -> v.isNotEmpty() },
                 includePrereleases = includePrereleases,
+                trackOnly = trackOnly,
+                onDemandOnly = onDemandOnly,
+                apkFilterInvert = apkFilterInvert,
+                fallbackToOlderReleases = fallbackToOlderReleases,
+                versionSource = versionSource,
+                installedVersionMatch = installedVersionMatch,
+                minUpdateAgeDays = minUpdateAgeDays,
             )
         }
         _messages.tryEmit(AppStrings.get(R.string.msg_options_saved))
         refreshApp(id, silent = true)
+    }
+
+    fun setTrackOnly(id: String, value: Boolean) {
+        store.update(id) { it.copy(trackOnly = value) }
+        refreshInstalledVersions()
+    }
+
+    fun setOnDemandOnly(id: String, value: Boolean) {
+        store.update(id) { it.copy(onDemandOnly = value) }
+    }
+
+    fun setApkFilterInvert(id: String, value: Boolean) {
+        store.update(id) { it.copy(apkFilterInvert = value) }
+        refreshApp(id, silent = true)
+    }
+
+    fun setFallbackToOlderReleases(id: String, value: Boolean) {
+        store.update(id) { it.copy(fallbackToOlderReleases = value) }
+        refreshApp(id, silent = true)
+    }
+
+    fun setVersionSource(id: String, value: String?) {
+        store.update(id) { it.copy(versionSource = value) }
+        refreshApp(id, silent = true)
+    }
+
+    fun setInstalledVersionMatch(id: String, value: String?) {
+        store.update(id) { it.copy(installedVersionMatch = value) }
+        refreshApp(id, silent = true)
+    }
+
+    fun setMinUpdateAgeDays(id: String, days: Int?) {
+        store.update(id) { it.copy(minUpdateAgeDays = days?.coerceAtLeast(0)) }
+        refreshApp(id, silent = true)
+    }
+
+    fun setAllowedSigningCertHashes(id: String, hashes: String?) {
+        store.update(id) { it.copy(allowedSigningCertHashes = cleanTextOrNull(hashes)) }
+    }
+
+    fun dismissHealth(id: String) {
+        val app = apps.value.find { it.id == id } ?: return
+        val version = app.latestVersion ?: return
+        store.update(id) { it.copy(updateHealthDismissedVersion = version) }
+        _messages.tryEmit(AppStrings.get(R.string.health_msg_dismissed, version))
+    }
+
+    fun undismissHealth(id: String) {
+        store.update(id) { it.copy(updateHealthDismissedVersion = null) }
     }
 
     fun setIncludePrereleases(id: String, value: Boolean) {
@@ -461,7 +584,83 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun downloadAndInstall(appId: String) {
+        val target = apps.value.find { it.id == appId } ?: return
+        if (target.trackOnly) {
+            _messages.tryEmit(AppStrings.get(R.string.track_msg_install_blocked))
+            return
+        }
+        // Re-evaluate the installed state with both live maps before downloading. This keeps the
+        // individual install path consistent with the list: versionCode matching uses the real
+        // installed code, and "off" or an already current installation offers nothing to install.
+        val state = target.uiState(installedVersions.value, installedVersionCodes.value)
+        if (state.status == UpdateStatus.UP_TO_DATE) {
+            _messages.tryEmit(AppStrings.get(R.string.msg_app_up_to_date, target.name))
+            return
+        }
         viewModelScope.launch { coordinator.install(appId) }
+    }
+
+    // ------------------------------------------------------------ bulk add
+
+    /** Queries installed apps on IO; callers filter system components with [filterInstalledCandidates]. */
+    suspend fun loadInstalledCandidates(): List<InstalledCandidate> = withContext(Dispatchers.IO) {
+        val ctx = getApplication<Application>()
+        val pm = ctx.packageManager
+        @Suppress("DEPRECATION")
+        pm.getInstalledApplications(0).mapNotNull { info ->
+            val pkg = info.packageName ?: return@mapNotNull null
+            if (pkg == ctx.packageName) return@mapNotNull null
+            InstalledCandidate(
+                packageName = pkg,
+                label = runCatching { info.loadLabel(pm).toString() }.getOrDefault(pkg).ifBlank { pkg },
+                sourceDir = info.sourceDir,
+                flags = info.flags,
+            )
+        }.sortedBy { it.label.lowercase() }
+    }
+
+    /** Resolves and adds each new source sequentially, reporting added count and failed lines. */
+    fun bulkAddSources(raw: String, onResult: (Int, List<String>) -> Unit) {
+        val candidates = uniqueBulkUrls(parseBulkUrls(raw), apps.value.map { it.url })
+        if (candidates.isEmpty()) {
+            onResult(0, emptyList())
+            return
+        }
+        viewModelScope.launch {
+            var added = 0
+            val failures = mutableListOf<String>()
+            for (url in candidates) {
+                try {
+                    val type = SourceResolver.detectSource(url)
+                    val seed = TrackedApp(
+                        id = AppStore.newId(),
+                        url = url,
+                        sourceType = type,
+                        name = "",
+                    )
+                    val rel = fetch(seed)
+                    val app = seed.withRelease(rel, settings.value.minUpdateAgeDays).copy(
+                        name = rel.name.ifBlank { url },
+                        author = rel.author,
+                        addedAt = System.currentTimeMillis(),
+                    )
+                    if (store.appendUnique(listOf(app)) > 0) added++ else failures += url
+                } catch (_: Exception) {
+                    failures += url
+                }
+            }
+            refreshInstalledVersions()
+            onResult(added, failures)
+        }
+    }
+
+    fun bulkAddPackages(packages: List<String>, onResult: (Int, List<String>) -> Unit) {
+        val sources = bulkSourcesFromPackages(packages, apps.value.map { it.url })
+        if (sources.isEmpty()) {
+            onResult(0, emptyList())
+            return
+        }
+        bulkAddSources(sources.joinToString("\n"), onResult)
     }
 
     // ---------------------------------------------------------- app actions
@@ -587,19 +786,65 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
 
     // -------------------------------------------------------------- backup
 
+    private fun applyImportedSettings(parsed: Settings) {
+        updateSettings { current ->
+            parsed.copy(
+                rootInstall = current.rootInstall,
+                installMethod = current.installMethod,
+                thirdPartyInstallerPackage = current.thirdPartyInstallerPackage,
+                backgroundChecks = current.backgroundChecks,
+            )
+        }
+    }
+
+    /** Decode a backup for checkbox selection without modifying the store. */
+    fun showMessage(text: String) {
+        _messages.tryEmit(text)
+    }
+
+    suspend fun inspectBackup(text: String): BackupPreview = withContext(Dispatchers.Default) {
+        val decoded = BackupCodec.decode(text, apps.value)
+        val existing = apps.value.mapTo(HashSet()) { normalizeBulkSource(it.url) }
+        BackupPreview(
+            apps = decoded.apps,
+            settings = decoded.settings,
+            duplicates = decoded.apps.map { normalizeBulkSource(it.url) }
+                .filter { it.isNotEmpty() && it in existing }.toSet(),
+        )
+    }
+
+    fun importSelectedBackup(selected: List<TrackedApp>, settings: Settings?, onResult: (Int) -> Unit) {
+        viewModelScope.launch {
+            val count = withContext(Dispatchers.IO) { store.appendUnique(selected) }
+            if (settings != null) applyImportedSettings(settings)
+            refreshInstalledVersions()
+            onResult(count)
+        }
+    }
+
+    /** Restore semantics: clear current apps first, then import the decoded backup. */
+    fun restoreBackup(text: String, onResult: (Int, String?) -> Unit) {
+        viewModelScope.launch {
+            try {
+                val decoded = withContext(Dispatchers.Default) { BackupCodec.decode(text, emptyList()) }
+                withContext(Dispatchers.IO) {
+                    store.apps.value.forEach { store.remove(it.id) }
+                    store.appendUnique(decoded.apps)
+                }
+                decoded.settings?.let(::applyImportedSettings)
+                _lastReleases.value = emptyMap()
+                refreshInstalledVersions()
+                onResult(decoded.apps.size, null)
+            } catch (e: Exception) {
+                onResult(0, e.message ?: AppStrings.get(R.string.msg_invalid_backup_file))
+            }
+        }
+    }
+
     private suspend fun importBackup(text: String): Int {
         val decoded = withContext(Dispatchers.Default) { BackupCodec.decode(text, apps.value) }
         val count = withContext(Dispatchers.IO) { store.appendUnique(decoded.apps) }
-        decoded.settings?.let { parsed ->
-            updateSettings { current ->
-                parsed.copy(
-                    rootInstall = current.rootInstall,
-                    installMethod = current.installMethod,
-                    thirdPartyInstallerPackage = current.thirdPartyInstallerPackage,
-                    backgroundChecks = current.backgroundChecks,
-                )
-            }
-        }
+        decoded.settings?.let(::applyImportedSettings)
         refreshInstalledVersions()
         return count
     }

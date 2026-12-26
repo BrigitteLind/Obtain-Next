@@ -7,31 +7,53 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.bikram.obtainnext.ObtainXViewModel
+import dev.bikram.obtainnext.BackupPreview
 import dev.bikram.obtainnext.R
 import dev.bikram.obtainnext.data.Settings
+import dev.bikram.obtainnext.data.normalizeBulkSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialog
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import android.net.Uri
+import androidx.compose.ui.text.style.TextOverflow
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,6 +69,32 @@ fun BackupContent(
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingPreview by remember { mutableStateOf<BackupPreview?>(null) }
+    var selectedIds by remember { mutableStateOf(emptySet<String>()) }
+    var importSettings by remember { mutableStateOf(true) }
+    var restoreText by remember { mutableStateOf<String?>(null) }
+
+    fun readBackup(uri: Uri, onRead: suspend (String) -> Unit) {
+        scope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException(context.getString(R.string.msg_cannot_open_file))
+                    input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }
+                onRead(text)
+            } catch (e: Exception) {
+                vm.showMessage(
+                    context.getString(
+                        R.string.msg_import_failed,
+                        e.message ?: context.getString(R.string.msg_invalid_backup_file),
+                    ),
+                )
+            }
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -54,7 +102,22 @@ fun BackupContent(
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) vm.importBackupFrom(uri) }
+    ) { uri ->
+        if (uri != null) {
+            readBackup(uri) { text ->
+                val preview = vm.inspectBackup(text)
+                selectedIds = preview.apps
+                    .filter { normalizeBulkSource(it.url) !in preview.duplicates }
+                    .mapTo(HashSet()) { it.id }
+                importSettings = true
+                pendingPreview = preview
+            }
+        }
+    }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) readBackup(uri) { text -> restoreText = text } }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -133,6 +196,15 @@ fun BackupContent(
                             },
                         )
                     },
+                    CardItem("restore") {
+                        ArrowPreference(
+                            title = stringResource(R.string.restore_title),
+                            summary = stringResource(R.string.restore_summary),
+                            onClick = {
+                                restoreLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                            },
+                        )
+                    },
                 ),
             )
 
@@ -203,6 +275,164 @@ fun BackupContent(
                     )
                 }
             }
+        }
+    }
+
+    val preview = pendingPreview
+    GlassDialog(
+        show = preview != null,
+        backdrop = LocalPageBackdrop.current,
+        title = stringResource(R.string.import_select_title),
+        summary = stringResource(R.string.import_select_summary),
+        onDismissRequest = { pendingPreview = null },
+    ) {
+        if (preview != null) {
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        text = stringResource(R.string.import_select_all),
+                        onClick = { selectedIds = preview.apps.mapTo(HashSet()) { it.id } },
+                        textStyle = MiuixTheme.textStyles.body2,
+                    )
+                    TextButton(
+                        text = stringResource(R.string.import_select_none),
+                        onClick = { selectedIds = emptySet() },
+                        textStyle = MiuixTheme.textStyles.body2,
+                    )
+                    Text(
+                        text = stringResource(R.string.import_selected_count, selectedIds.size, preview.apps.size),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (preview.duplicates.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.import_duplicates_skipped, preview.duplicates.size),
+                        style = MiuixTheme.textStyles.footnote2,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        state = if (importSettings) ToggleableState.On else ToggleableState.Off,
+                        onClick = { importSettings = !importSettings },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_title),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurface,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .fillMaxHeight(0.45f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    preview.apps.forEach { app ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                state = if (app.id in selectedIds) ToggleableState.On else ToggleableState.Off,
+                                onClick = {
+                                    selectedIds = if (app.id in selectedIds) selectedIds - app.id else selectedIds + app.id
+                                },
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = app.name,
+                                style = MiuixTheme.textStyles.body2,
+                                color = colors.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    GlassDialogTextButton(
+                        text = stringResource(R.string.common_cancel),
+                        onClick = { pendingPreview = null },
+                        modifier = Modifier.weight(1f),
+                    )
+                    GlassDialogTextButton(
+                        text = stringResource(R.string.import_action_selected),
+                        onClick = {
+                            val chosen = preview.apps.filter { it.id in selectedIds }
+                            if (chosen.isEmpty()) {
+                                vm.showMessage(context.getString(R.string.import_msg_nothing_selected))
+                            } else {
+                                vm.importSelectedBackup(chosen, if (importSettings) preview.settings else null) { count ->
+                                    vm.showMessage(context.getString(R.string.msg_imported, count))
+                                }
+                                pendingPreview = null
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                        role = GlassDialogButtonRole.Primary,
+                    )
+                }
+            }
+        }
+    }
+
+    val pendingRestore = restoreText
+    GlassDialog(
+        show = pendingRestore != null,
+        backdrop = LocalPageBackdrop.current,
+        title = stringResource(R.string.restore_title),
+        summary = stringResource(R.string.restore_summary),
+        onDismissRequest = { restoreText = null },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            GlassDialogTextButton(
+                text = stringResource(R.string.common_cancel),
+                onClick = { restoreText = null },
+                modifier = Modifier.weight(1f),
+            )
+            GlassDialogTextButton(
+                text = stringResource(R.string.restore_action),
+                onClick = {
+                    val text = pendingRestore
+                    restoreText = null
+                    if (text != null) {
+                        vm.restoreBackup(text) { count, error ->
+                            vm.showMessage(
+                                error ?: context.getString(R.string.restore_msg_done, count),
+                            )
+                        }
+                    }
+                },
+                modifier = Modifier.weight(1f),
+                role = GlassDialogButtonRole.Destructive,
+            )
         }
     }
 }
