@@ -1,17 +1,23 @@
 package dev.bikram.obtainnext.ui
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -30,7 +36,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical as miuixOverScrollVertical
 
@@ -108,41 +113,52 @@ fun TopBarIconButton(
     isLoading: Boolean = false,
     tint: Color = MiuixTheme.colorScheme.onSurface,
 ) {
-    if (!enabled || isLoading) {
-        Box(
-            modifier = modifier
-                .size(GlassTopAppBarDefaults.ButtonSize)
-                .background(GlassTopAppBarDefaults.buttonFill(), CircleShape)
-                .semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    disabled()
-                    this.contentDescription = contentDescription
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (isLoading) {
+    val interactive = enabled || isLoading
+    // Keep the spinner at full alpha while loading; only a truly disabled icon dims.
+    val contentAlpha by animateFloatAsState(
+        targetValue = if (interactive) 1f else 0.38f,
+        animationSpec = tween(durationMillis = 180),
+        label = "topBarIconAlpha",
+    )
+    GlassIconButton(
+        onClick = { if (enabled && !isLoading) onClick() },
+        modifier = modifier.semantics(mergeDescendants = true) {
+            role = Role.Button
+            this.contentDescription = contentDescription
+            if (!interactive) disabled()
+        },
+    ) {
+        AnimatedContent(
+            targetState = isLoading,
+            transitionSpec = {
+                ContentTransform(
+                    targetContentEnter = fadeIn(animationSpec = tween(180)) +
+                        scaleIn(
+                            animationSpec = tween(200, easing = FastOutSlowInEasing),
+                            initialScale = 0.6f,
+                        ),
+                    initialContentExit = fadeOut(animationSpec = tween(120)) +
+                        scaleOut(
+                            animationSpec = tween(140, easing = FastOutSlowInEasing),
+                            targetScale = 0.6f,
+                        ),
+                    // The icon and the spinner share the same slot; no need to animate a size change.
+                    sizeTransform = SizeTransform(clip = false),
+                )
+            },
+            label = "topBarIconContent",
+        ) { loading ->
+            if (loading) {
                 CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
             } else {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = tint.copy(alpha = 0.38f),
+                    tint = tint.copy(alpha = tint.alpha * contentAlpha),
                     modifier = Modifier.size(28.dp),
                 )
             }
         }
-        return
-    }
-    GlassIconButton(
-        onClick = onClick,
-        modifier = modifier,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(28.dp),
-        )
     }
 }
 

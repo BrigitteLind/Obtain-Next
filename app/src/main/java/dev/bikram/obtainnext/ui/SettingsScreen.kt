@@ -1,5 +1,7 @@
 package dev.bikram.obtainnext.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -234,76 +236,100 @@ fun SettingsContent(
                 keyPrefix = "settings_installation",
                 items = listOf(
                     CardItem("installMethod") {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.setting_install_method_title),
-                            summary = stringResource(R.string.setting_install_method_summary),
-                            items = installMethodOptions,
-                            selectedIndex = installMethodIndex,
-                            onSelectedIndexChange = { idx ->
-                                val selected = when (idx) {
-                                    1 -> InstallMethod.SHIZUKU
-                                    2 -> InstallMethod.THIRD_PARTY
-                                    3 -> InstallMethod.ROOT
-                                    else -> InstallMethod.SYSTEM
-                                }
-                                vm.updateSettings {
-                                    it.copy(
-                                        installMethod = selected.id,
-                                        rootInstall = selected == InstallMethod.ROOT,
-                                    )
-                                }
-                            },
-                            backdrop = pageBackdrop,
-                        )
-                    },
-                    if (installMethod == InstallMethod.SHIZUKU) CardItem("shizukuStatus") {
-                        ArrowPreference(
-                            title = stringResource(R.string.shizuku_status_title),
-                            summary = shizukuSummary,
-                            onClick = {
-                                if (shizukuStatus.available) vm.refreshShizukuState() else vm.requestShizukuPermission()
-                            },
-                        )
-                    } else null,
-                    if (installMethod == InstallMethod.THIRD_PARTY) CardItem("thirdPartyInstaller") {
-                        GlassDropdownPreference(
-                            title = stringResource(R.string.third_party_installer_title),
-                            summary = if (thirdPartyInstallers.isEmpty()) {
-                                stringResource(R.string.third_party_installer_none)
-                            } else {
-                                stringResource(R.string.third_party_installer_summary)
-                            },
-                            items = thirdPartyLabels,
-                            selectedIndex = thirdPartyIndex.coerceIn(0, thirdPartyLabels.lastIndex),
-                            onSelectedIndexChange = { idx ->
-                                vm.updateSettings {
-                                    it.copy(
-                                        thirdPartyInstallerPackage = if (idx <= 0) {
-                                            null
+                        // Conditional method rows expand inside the single card item so the
+                        // grouped card keeps stable rounded corners during the transition.
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateContentSize(GlassMotion.sizeChangeSpec),
+                        ) {
+                            GlassDropdownPreference(
+                                title = stringResource(R.string.setting_install_method_title),
+                                summary = stringResource(R.string.setting_install_method_summary),
+                                items = installMethodOptions,
+                                selectedIndex = installMethodIndex,
+                                onSelectedIndexChange = { idx ->
+                                    val selected = when (idx) {
+                                        1 -> InstallMethod.SHIZUKU
+                                        2 -> InstallMethod.THIRD_PARTY
+                                        3 -> InstallMethod.ROOT
+                                        else -> InstallMethod.SYSTEM
+                                    }
+                                    vm.updateSettings {
+                                        it.copy(
+                                            installMethod = selected.id,
+                                            rootInstall = selected == InstallMethod.ROOT,
+                                        )
+                                    }
+                                },
+                                backdrop = pageBackdrop,
+                            )
+                            AnimatedVisibility(
+                                visible = installMethod == InstallMethod.SHIZUKU,
+                                enter = GlassMotion.expandEnter,
+                                exit = GlassMotion.expandExit,
+                            ) {
+                                ArrowPreference(
+                                    title = stringResource(R.string.shizuku_status_title),
+                                    summary = shizukuSummary,
+                                    onClick = {
+                                        if (shizukuStatus.available) {
+                                            vm.refreshShizukuState()
                                         } else {
-                                            thirdPartyInstallers.getOrNull(idx - 1)?.packageName
+                                            vm.requestShizukuPermission()
+                                        }
+                                    },
+                                )
+                            }
+                            AnimatedVisibility(
+                                visible = installMethod == InstallMethod.THIRD_PARTY,
+                                enter = GlassMotion.expandEnter,
+                                exit = GlassMotion.expandExit,
+                            ) {
+                                Column(Modifier.fillMaxWidth()) {
+                                    GlassDropdownPreference(
+                                        title = stringResource(R.string.third_party_installer_title),
+                                        summary = if (thirdPartyInstallers.isEmpty()) {
+                                            stringResource(R.string.third_party_installer_none)
+                                        } else {
+                                            stringResource(R.string.third_party_installer_summary)
                                         },
+                                        items = thirdPartyLabels,
+                                        selectedIndex = thirdPartyIndex.coerceIn(0, thirdPartyLabels.lastIndex),
+                                        onSelectedIndexChange = { idx ->
+                                            vm.updateSettings {
+                                                it.copy(
+                                                    thirdPartyInstallerPackage = if (idx <= 0) {
+                                                        null
+                                                    } else {
+                                                        thirdPartyInstallers.getOrNull(idx - 1)?.packageName
+                                                    },
+                                                )
+                                            }
+                                        },
+                                        backdrop = pageBackdrop,
+                                    )
+                                    ArrowPreference(
+                                        title = stringResource(R.string.third_party_refresh_title),
+                                        summary = stringResource(R.string.third_party_refresh_summary),
+                                        onClick = { vm.refreshThirdPartyInstallers() },
                                     )
                                 }
-                            },
-                            backdrop = pageBackdrop,
-                        )
-                    } else null,
-                    if (installMethod == InstallMethod.THIRD_PARTY) CardItem("thirdPartyRefresh") {
-                        ArrowPreference(
-                            title = stringResource(R.string.third_party_refresh_title),
-                            summary = stringResource(R.string.third_party_refresh_summary),
-                            onClick = { vm.refreshThirdPartyInstallers() },
-                        )
-                    } else null,
-                    if (installMethod == InstallMethod.ROOT) CardItem("rootStatus") {
-                        ArrowPreference(
-                            title = rootStatus,
-                            summary = stringResource(R.string.root_status_refresh_summary),
-                            onClick = { vm.refreshRootState() },
-                        )
-                    } else null,
-                ).filterNotNull(),
+                            }
+                            AnimatedVisibility(
+                                visible = installMethod == InstallMethod.ROOT,
+                                enter = GlassMotion.expandEnter,
+                                exit = GlassMotion.expandExit,
+                            ) {
+                                ArrowPreference(
+                                    title = rootStatus,
+                                    summary = stringResource(R.string.root_status_refresh_summary),
+                                    onClick = { vm.refreshRootState() },
+                                )
+                            }
+                        }
+                    },
+                ),
             )
 
             // ----------------------------------------------------------- about
@@ -387,7 +413,11 @@ private fun TokenEditor(hasToken: Boolean, onDismiss: () -> Unit, onSave: (Strin
             cursorBrush = SolidColor(colors.primary),
             textObfuscationMode = TextObfuscationMode.Hidden,
         )
-        if (hasToken) {
+        AnimatedVisibility(
+            visible = hasToken,
+            enter = GlassMotion.expandEnter,
+            exit = GlassMotion.expandExit,
+        ) {
             GlassDialogTextButton(
                 text = stringResource(R.string.token_remove),
                 modifier = Modifier.fillMaxWidth(),

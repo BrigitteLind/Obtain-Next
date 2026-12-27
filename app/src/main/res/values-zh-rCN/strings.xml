@@ -54,6 +54,11 @@
     <string name="action_update">更新</string>
     <string name="action_install">安装</string>
     <string name="action_open">打开</string>
+    <string name="action_expand_more">展开更多</string>
+    <string name="action_collapse_less">收起</string>
+    <string name="context_update_all_count">全部更新（%1$d）</string>
+    <string name="context_cancel_queue_count">取消队列（%1$d）</string>
+    <string name="context_health_attention_count">需关注（%1$d）</string>
     <string name="footer_pull">下拉即可检查全部应用的更新</string>
 
     <!-- Detail -->
@@ -337,6 +342,9 @@
     <string name="health_badge_failing">检查连续失败</string>
     <string name="health_badge_stale">长期未更新</string>
     <string name="health_msg_dismissed">已忽略 %1$s 的警告</string>
+    <string name="health_show_all">显示全部应用</string>
+    <string name="health_empty_title">没有需要关注的应用</string>
+    <string name="health_empty_desc">已跟踪的应用状态正常或已是最新的。</string>
 
     <!-- 仅跟踪与按需检查 -->
     <string name="track_only_title">仅跟踪</string>

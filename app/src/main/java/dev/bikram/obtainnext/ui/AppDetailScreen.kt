@@ -2,6 +2,12 @@ package dev.bikram.obtainnext.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -21,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -47,6 +56,7 @@ import dev.bikram.obtainnext.data.InstalledVersionMatch
 import dev.bikram.obtainnext.data.VersionSource
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -58,8 +68,12 @@ import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 import java.text.SimpleDateFormat
@@ -129,6 +143,26 @@ private fun AppDetailContentBody(
     val health = healthReports[app.id]
     // busyInstalling is reserved at enqueue time, so a queued item is "busy" too.
     val queued = activeDownloads.contains(app.id) && !downloading
+    // Subtle per-app entrance (alpha + 4 dp float). It also covers wide-pane app swaps,
+    // where only the app id changes and the pane itself does not transition.
+    val enterProgress = remember { Animatable(0f) }
+    LaunchedEffect(app.id) {
+        enterProgress.snapTo(0f)
+        enterProgress.animateTo(1f, animationSpec = GlassMotion.screenInSpec)
+    }
+    // Smooth the byte-count progress; never springy so the bar only ever moves forward.
+    val animatedProgress by animateFloatAsState(
+        targetValue = (progress ?: 0f).coerceIn(0f, 1f),
+        animationSpec = GlassMotion.progressSpec,
+        label = "downloadProgress",
+    )
+    // Discrete mode so progress ticks never restart the action-area transition.
+    val actionMode = when {
+        downloading -> DetailActionMode.Downloading
+        queued -> DetailActionMode.Queued
+        busy -> DetailActionMode.Installing
+        else -> DetailActionMode.Actions
+    }
 
     val subtitle = when {
         installedVersion != null ->
@@ -141,7 +175,14 @@ private fun AppDetailContentBody(
     }
     val noApkLink = app.latestApkUrl.isNullOrBlank()
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                alpha = enterProgress.value
+                translationY = (1f - enterProgress.value) * 4.dp.toPx()
+            },
+    ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -299,23 +340,35 @@ private fun AppDetailContentBody(
                             } ?: stringResource(R.string.never),
                         )
 
-                        if (rootActive) {
-                            Spacer(Modifier.height(8.dp))
-                            StatusBadge(
-                                text = stringResource(R.string.badge_root_install),
-                                container = colors.primaryContainer,
-                                content = colors.onPrimaryContainer,
-                            )
+                        AnimatedVisibility(
+                            visible = rootActive,
+                            enter = GlassMotion.expandEnter,
+                            exit = GlassMotion.expandExit,
+                        ) {
+                            Column {
+                                Spacer(Modifier.height(8.dp))
+                                StatusBadge(
+                                    text = stringResource(R.string.badge_root_install),
+                                    container = colors.primaryContainer,
+                                    content = colors.onPrimaryContainer,
+                                )
+                            }
                         }
 
                         Spacer(Modifier.height(12.dp))
 
-                        when {
-                            downloading || queued -> {
-                                if (downloading) {
+                        // Keyed on the discrete action mode only, so progress ticks do not
+                        // restart this transition while download / install states cross-fade.
+                        AnimatedContent(
+                            targetState = actionMode,
+                            transitionSpec = { GlassMotion.stateIn togetherWith GlassMotion.stateOut },
+                            label = "detailActionMode",
+                        ) { mode ->
+                            when (mode) {
+                                DetailActionMode.Downloading -> Column {
                                     Text(
                                         text = if (progress != null) {
-                                            stringResource(R.string.downloading_progress, (progress * 100).toInt())
+                                            stringResource(R.string.downloading_progress, (animatedProgress * 100).toInt())
                                         } else {
                                             stringResource(R.string.downloading)
                                         },
@@ -324,131 +377,162 @@ private fun AppDetailContentBody(
                                     )
                                     Spacer(Modifier.height(8.dp))
                                     LinearProgressIndicator(
-                                        progress = progress ?: 0f,
+                                        progress = if (progress != null) animatedProgress else null,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
-                                } else {
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        TextButton(
+                                            text = stringResource(R.string.common_cancel),
+                                            onClick = { vm.cancelDownload(app.id) },
+                                            textStyle = MiuixTheme.textStyles.footnote1,
+                                        )
+                                        AnimatedVisibility(
+                                            visible = activeDownloads.isNotEmpty(),
+                                            enter = GlassMotion.expandEnter,
+                                            exit = GlassMotion.expandExit,
+                                        ) {
+                                            TextButton(
+                                                text = stringResource(R.string.cancel_download_queue),
+                                                onClick = { vm.cancelAllDownloads() },
+                                                textStyle = MiuixTheme.textStyles.footnote1,
+                                            )
+                                        }
+                                    }
+                                }
+
+                                DetailActionMode.Queued -> Column {
                                     Text(
                                         text = stringResource(R.string.download_queued),
                                         style = MiuixTheme.textStyles.body2,
                                         color = colors.primary,
                                     )
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton(
-                                        text = stringResource(R.string.common_cancel),
-                                        onClick = { vm.cancelDownload(app.id) },
-                                        textStyle = MiuixTheme.textStyles.footnote1,
-                                    )
-                                    if (activeDownloads.isNotEmpty()) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(
-                                            text = stringResource(R.string.cancel_download_queue),
-                                            onClick = { vm.cancelAllDownloads() },
+                                            text = stringResource(R.string.common_cancel),
+                                            onClick = { vm.cancelDownload(app.id) },
                                             textStyle = MiuixTheme.textStyles.footnote1,
                                         )
-                                    }
-                                }
-                            }
-
-                            busy -> {
-                                Text(
-                                    text = stringResource(R.string.installing),
-                                    style = MiuixTheme.textStyles.body2,
-                                    color = colors.primary,
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-
-                            else -> {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    when (state.status) {
-                                        UpdateStatus.UPDATE_AVAILABLE -> {
-                                            Button(
-                                                onClick = { vm.downloadAndInstall(app.id) },
-                                                modifier = Modifier.weight(1f),
-                                                enabled = !noApkLink && !app.trackOnly,
-                                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                            ) {
-                                                Text(
-                                                    text = stringResource(
-                                                        R.string.action_update_to,
-                                                        app.latestVersion.orEmpty(),
-                                                    ),
-                                                    style = MiuixTheme.textStyles.button,
-                                                    color = colors.onPrimary,
-                                                )
-                                            }
-                                        }
-
-                                        UpdateStatus.NOT_INSTALLED -> {
-                                            Button(
-                                                onClick = { vm.downloadAndInstall(app.id) },
-                                                modifier = Modifier.weight(1f),
-                                                enabled = !noApkLink && !app.trackOnly,
-                                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                            ) {
-                                                Text(
-                                                    text = if (app.latestVersion != null) {
-                                                        stringResource(R.string.action_install_version, app.latestVersion)
-                                                    } else {
-                                                        stringResource(R.string.action_install)
-                                                    },
-                                                    style = MiuixTheme.textStyles.button,
-                                                    color = if (!noApkLink) colors.onPrimary else colors.disabledOnPrimaryButton,
-                                                )
-                                            }
-                                        }
-
-                                        UpdateStatus.UP_TO_DATE -> {
-                                            Button(
-                                                onClick = { vm.openApp(app.packageName) },
-                                                modifier = Modifier.weight(1f),
-                                                colors = ButtonDefaults.buttonColorsPrimary(),
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.action_open),
-                                                    style = MiuixTheme.textStyles.button,
-                                                    color = colors.onPrimary,
-                                                )
-                                            }
+                                        AnimatedVisibility(
+                                            visible = activeDownloads.isNotEmpty(),
+                                            enter = GlassMotion.expandEnter,
+                                            exit = GlassMotion.expandExit,
+                                        ) {
+                                            TextButton(
+                                                text = stringResource(R.string.cancel_download_queue),
+                                                onClick = { vm.cancelAllDownloads() },
+                                                textStyle = MiuixTheme.textStyles.footnote1,
+                                            )
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    TextButton(
-                                        text = stringResource(
-                                            if (checking) R.string.action_checking else R.string.action_check_now,
-                                        ),
-                                        onClick = { vm.refreshApp(app.id) },
-                                        modifier = Modifier.weight(1f),
-                                        enabled = !checking,
-                                        textStyle = MiuixTheme.textStyles.body2,
+
+                                DetailActionMode.Installing -> Column {
+                                    Text(
+                                        text = stringResource(R.string.installing),
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = colors.primary,
                                     )
-                                    if (installedVersion != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+
+                                DetailActionMode.Actions -> Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        when (state.status) {
+                                            UpdateStatus.UPDATE_AVAILABLE -> {
+                                                Button(
+                                                    onClick = { vm.downloadAndInstall(app.id) },
+                                                    modifier = Modifier.weight(1f),
+                                                    enabled = !noApkLink && !app.trackOnly,
+                                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(
+                                                            R.string.action_update_to,
+                                                            app.latestVersion.orEmpty(),
+                                                        ),
+                                                        style = MiuixTheme.textStyles.button,
+                                                        color = colors.onPrimary,
+                                                    )
+                                                }
+                                            }
+
+                                            UpdateStatus.NOT_INSTALLED -> {
+                                                Button(
+                                                    onClick = { vm.downloadAndInstall(app.id) },
+                                                    modifier = Modifier.weight(1f),
+                                                    enabled = !noApkLink && !app.trackOnly,
+                                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                                ) {
+                                                    Text(
+                                                        text = if (app.latestVersion != null) {
+                                                            stringResource(R.string.action_install_version, app.latestVersion)
+                                                        } else {
+                                                            stringResource(R.string.action_install)
+                                                        },
+                                                        style = MiuixTheme.textStyles.button,
+                                                        color = if (!noApkLink) colors.onPrimary else colors.disabledOnPrimaryButton,
+                                                    )
+                                                }
+                                            }
+
+                                            UpdateStatus.UP_TO_DATE -> {
+                                                Button(
+                                                    onClick = { vm.openApp(app.packageName) },
+                                                    modifier = Modifier.weight(1f),
+                                                    colors = ButtonDefaults.buttonColorsPrimary(),
+                                                ) {
+                                                    Text(
+                                                        text = stringResource(R.string.action_open),
+                                                        style = MiuixTheme.textStyles.button,
+                                                        color = colors.onPrimary,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
                                         TextButton(
-                                            text = stringResource(R.string.action_uninstall),
-                                            onClick = { vm.uninstallApp(app.packageName) },
+                                            text = stringResource(
+                                                if (checking) R.string.action_checking else R.string.action_check_now,
+                                            ),
+                                            onClick = { vm.refreshApp(app.id) },
                                             modifier = Modifier.weight(1f),
+                                            enabled = !checking,
                                             textStyle = MiuixTheme.textStyles.body2,
                                         )
+                                        if (installedVersion != null) {
+                                            TextButton(
+                                                text = stringResource(R.string.action_uninstall),
+                                                onClick = { vm.uninstallApp(app.packageName) },
+                                                modifier = Modifier.weight(1f),
+                                                textStyle = MiuixTheme.textStyles.body2,
+                                            )
+                                        }
                                     }
-                                }
-                                if (noApkLink) {
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.no_apk_hint),
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = colors.onSurfaceVariantSummary,
-                                    )
+                                    AnimatedVisibility(
+                                        visible = noApkLink,
+                                        enter = GlassMotion.expandEnter,
+                                        exit = GlassMotion.expandExit,
+                                    ) {
+                                        Column {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = stringResource(R.string.no_apk_hint),
+                                                style = MiuixTheme.textStyles.footnote2,
+                                                color = colors.onSurfaceVariantSummary,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -456,61 +540,85 @@ private fun AppDetailContentBody(
                 }
 
                 // -------------------------------------------------------- error
-                if (app.lastError != null) {
-                    item(key = "error") {
-                        CardSegment(
-                            isFirst = true,
-                            isLast = true,
-                            color = colors.errorContainer,
-                            contentColor = colors.onErrorContainer,
-                            insidePadding = PaddingValues(16.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.error_check_failed_title),
-                                style = MiuixTheme.textStyles.title4,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = app.lastError,
-                                style = MiuixTheme.textStyles.body2,
-                            )
+                // Items stay in the list with a stable key so show/hide animates
+                // instead of popping; the last non-null value keeps content visible
+                // while the exit transition is running.
+                item(key = "error") {
+                    val shownError = rememberLastNonNull(app.lastError)
+                    AnimatedVisibility(
+                        visible = app.lastError != null,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
+                        if (shownError != null) {
+                            CardSegment(
+                                isFirst = true,
+                                isLast = true,
+                                color = colors.errorContainer,
+                                contentColor = colors.onErrorContainer,
+                                insidePadding = PaddingValues(16.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.error_check_failed_title),
+                                    style = MiuixTheme.textStyles.title4,
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = shownError,
+                                    style = MiuixTheme.textStyles.body2,
+                                )
+                            }
                         }
                     }
                 }
 
                 // -------------------------------------------------- health
-                if (health != null && (health.activeReasons.isNotEmpty() || health.dismissed)) {
-                    item(key = "health_title") {
+                val healthVisible = health != null && (health.activeReasons.isNotEmpty() || health.dismissed)
+                item(key = "health_title") {
+                    AnimatedVisibility(
+                        visible = healthVisible,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
                         SmallTitle(text = stringResource(R.string.health_section_title))
                     }
-                    item(key = "health") {
-                        CardSegment(
-                            isFirst = true,
-                            isLast = true,
-                            color = if (health.needsAttention) colors.errorContainer else colors.surfaceVariant,
-                            contentColor = if (health.needsAttention) colors.onErrorContainer else colors.onSurface,
-                            insidePadding = PaddingValues(16.dp),
-                        ) {
-                            if (health.dismissed) {
-                                Text(
-                                    text = stringResource(R.string.health_msg_dismissed, app.latestVersion.orEmpty()),
-                                    style = MiuixTheme.textStyles.body2,
-                                )
-                            } else {
-                                health.reasons.forEach { reason ->
+                }
+                item(key = "health") {
+                    val shownHealth = rememberLastNonNull(health)
+                    AnimatedVisibility(
+                        visible = healthVisible,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
+                        if (shownHealth != null) {
+                            CardSegment(
+                                isFirst = true,
+                                isLast = true,
+                                color = if (shownHealth.needsAttention) colors.errorContainer else colors.surfaceVariant,
+                                contentColor = if (shownHealth.needsAttention) colors.onErrorContainer else colors.onSurface,
+                                insidePadding = PaddingValues(16.dp),
+                            ) {
+                                if (shownHealth.dismissed) {
                                     Text(
-                                        text = reasonText(reason, health),
+                                        text = stringResource(R.string.health_msg_dismissed, app.latestVersion.orEmpty()),
                                         style = MiuixTheme.textStyles.body2,
                                     )
-                                    Spacer(Modifier.height(4.dp))
-                                }
-                                if (app.latestVersion != null) {
-                                    Spacer(Modifier.height(8.dp))
-                                    TextButton(
-                                        text = stringResource(R.string.health_action_dismiss),
-                                        onClick = { vm.dismissHealth(app.id) },
-                                        textStyle = MiuixTheme.textStyles.body2,
-                                    )
+                                } else {
+                                    shownHealth.reasons.forEach { reason ->
+                                        Text(
+                                            text = reasonText(reason, shownHealth),
+                                            style = MiuixTheme.textStyles.body2,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                    }
+                                    if (app.latestVersion != null) {
+                                        Spacer(Modifier.height(8.dp))
+                                        TextButton(
+                                            text = stringResource(R.string.health_action_dismiss),
+                                            onClick = { vm.dismissHealth(app.id) },
+                                            textStyle = MiuixTheme.textStyles.body2,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -518,23 +626,75 @@ private fun AppDetailContentBody(
                 }
 
                 // ------------------------------------------------ release notes
-                if (!app.latestNotes.isNullOrBlank()) {
-                    item(key = "notes_title") {
+                val notesVisible = !app.latestNotes.isNullOrBlank()
+                item(key = "notes_title") {
+                    AnimatedVisibility(
+                        visible = notesVisible,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
                         SmallTitle(text = stringResource(R.string.section_release_notes))
                     }
-                    item(key = "notes") {
-                        CardSegment(
-                            isFirst = true,
-                            isLast = true,
-                            insidePadding = PaddingValues(16.dp),
-                        ) {
-                            Text(
-                                text = app.latestNotes.orEmpty(),
-                                style = MiuixTheme.textStyles.body2,
-                                color = colors.onSurface,
-                                maxLines = 14,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                }
+                item(key = "notes") {
+                    val shownNotes = rememberLastNonNull(app.latestNotes?.takeIf { it.isNotBlank() })
+                    var notesExpanded by remember(app.id) { mutableStateOf(false) }
+                    var notesOverflow by remember(app.id, app.latestNotes) { mutableStateOf(false) }
+                    AnimatedVisibility(
+                        visible = notesVisible,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
+                        if (shownNotes != null) {
+                            CardSegment(
+                                isFirst = true,
+                                isLast = true,
+                                insidePadding = PaddingValues(16.dp),
+                            ) {
+                                Column(modifier = Modifier.animateContentSize(GlassMotion.sizeChangeSpec)) {
+                                    Text(
+                                        text = shownNotes,
+                                        style = MiuixTheme.textStyles.body2,
+                                        color = colors.onSurface,
+                                        maxLines = if (notesExpanded) Int.MAX_VALUE else 14,
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { layout ->
+                                            if (!notesExpanded && layout.hasVisualOverflow) {
+                                                notesOverflow = true
+                                            }
+                                        },
+                                    )
+                                    AnimatedVisibility(
+                                        visible = notesOverflow || notesExpanded,
+                                        enter = GlassMotion.expandEnter,
+                                        exit = GlassMotion.expandExit,
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { notesExpanded = !notesExpanded }
+                                                .padding(top = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    if (notesExpanded) R.string.action_collapse_less else R.string.action_expand_more,
+                                                ),
+                                                style = MiuixTheme.textStyles.footnote1,
+                                                color = colors.primary,
+                                            )
+                                            Spacer(Modifier.width(2.dp))
+                                            Icon(
+                                                imageVector = if (notesExpanded) ExpandLessIcon else ExpandMoreIcon,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(20.dp),
+                                                tint = colors.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1036,3 +1196,8 @@ private fun reasonText(reason: HealthReason, health: UpdateHealthReport): String
     }
     HealthReason.STALE_RELEASE -> stringResource(R.string.health_reason_stale_days, health.daysSinceRelease ?: 0)
 }
+
+private enum class DetailActionMode { Downloading, Queued, Installing, Actions }
+
+private val ExpandMoreIcon by lazy { MiuixIcons.Symbol.ExpandMore1.toImageVector(defaultSize = 20.dp) }
+private val ExpandLessIcon by lazy { MiuixIcons.Symbol.ExpandLess.toImageVector(defaultSize = 20.dp) }

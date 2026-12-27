@@ -2,6 +2,7 @@ package dev.bikram.obtainnext.ui
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -368,13 +369,19 @@ fun BackupContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (preview.duplicates.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.import_duplicates_skipped, preview.duplicates.size),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onSurfaceVariantSummary,
-                    )
+                AnimatedVisibility(
+                    visible = preview.duplicates.isNotEmpty(),
+                    enter = GlassMotion.expandEnter,
+                    exit = GlassMotion.expandExit,
+                ) {
+                    Column {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.import_duplicates_skipped, preview.duplicates.size),
+                            style = MiuixTheme.textStyles.footnote2,
+                            color = colors.onSurfaceVariantSummary,
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier

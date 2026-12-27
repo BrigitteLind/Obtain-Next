@@ -1,11 +1,16 @@
 package dev.bikram.obtainnext.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,8 +36,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -46,6 +55,7 @@ import dev.bikram.obtainnext.data.UpdateHealthReport
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -92,6 +102,12 @@ fun AppListContent(
         !it.app.onDemandOnly && healthReports[it.app.id]?.needsAttention == true
     }
     val updateCount = visibleStates.count { it.status == UpdateStatus.UPDATE_AVAILABLE }
+    // Only apps the batch "Update all" would actually install are counted in the action chip.
+    val actionableUpdateCount = states.count {
+        !it.app.onDemandOnly && !it.app.trackOnly && it.status == UpdateStatus.UPDATE_AVAILABLE
+    }
+    val hasTrackedApps = states.any { !it.app.onDemandOnly }
+    val showContextBar = actionableUpdateCount > 0 || activeDownloads.isNotEmpty() || attentionCount > 0
     val colors = MiuixTheme.colorScheme
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
@@ -144,19 +160,6 @@ fun AppListContent(
                                     enabled = !refreshing,
                                     isLoading = refreshing,
                                 )
-                                TopBarIconButton(
-                                    onClick = { vm.updateAll() },
-                                    icon = AppSymbols.Update,
-                                    contentDescription = stringResource(R.string.cd_update_all),
-                                    enabled = updateCount > 0 && !refreshing,
-                                    tint = if (updateCount > 0 && !refreshing) colors.primary else colors.onSurface,
-                                )
-                                TopBarIconButton(
-                                    onClick = { vm.cancelAllDownloads() },
-                                    icon = AppSymbols.Close1,
-                                    contentDescription = stringResource(R.string.cancel_download_queue),
-                                    enabled = activeDownloads.isNotEmpty(),
-                                )
                             },
                         )
                     }
@@ -195,35 +198,44 @@ fun AppListContent(
                             overscrollEffect = null,
                             contentPadding = contentPadding,
                         ) {
+                            // Always present so the bar can expand and collapse inside the list
+                            // without leaving a gap when there is nothing contextual to show.
+                            item(key = "context_bar") {
+                                AppListContextBar(
+                                    visible = showContextBar,
+                                    updateCount = actionableUpdateCount,
+                                    refreshing = refreshing,
+                                    attentionCount = attentionCount,
+                                    attentionOnly = attentionOnly,
+                                    onUpdateAll = { vm.updateAll() },
+                                    onToggleAttention = { attentionOnly = !attentionOnly },
+                                    cancelQueueAction = {
+                                        if (activeDownloads.isNotEmpty()) {
+                                            ContextActionChip(
+                                                text = stringResource(
+                                                    R.string.context_cancel_queue_count,
+                                                    activeDownloads.size,
+                                                ),
+                                                icon = AppSymbols.Close1,
+                                                contentDescription = stringResource(R.string.cancel_download_queue),
+                                                onClick = { vm.cancelAllDownloads() },
+                                            )
+                                        }
+                                    },
+                                )
+                            }
                             if (visibleStates.isEmpty()) {
                                 item(key = "empty") {
-                                    EmptyState(onGoAdd)
-                                }
-                            } else {
-                                item(key = "health_filter") {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        TextButton(
-                                            text = stringResource(R.string.health_section_title),
-                                            onClick = { attentionOnly = !attentionOnly },
-                                            enabled = attentionCount > 0 || attentionOnly,
-                                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                            textStyle = MiuixTheme.textStyles.footnote1,
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = "$attentionCount",
-                                            style = MiuixTheme.textStyles.footnote2,
-                                            color = colors.onSurfaceVariantSummary,
-                                        )
+                                    if (attentionOnly && hasTrackedApps) {
+                                        HealthEmptyState(onShowAll = { attentionOnly = false })
+                                    } else {
+                                        EmptyState(onGoAdd)
                                     }
                                 }
+                            } else {
                                 items(visibleStates, key = { it.app.id }) { state ->
                                     AppCard(
+                                        modifier = Modifier.animateItem(),
                                         state = state,
                                         selected = state.app.id == selectedAppId,
                                         compact = cardCompact,
@@ -292,6 +304,136 @@ fun AppListContent(
     }
 }
 
+/**
+ * Contextual action bar shown above the list only when there is something to act on:
+ * pending updates, an active download queue, or apps that need attention.
+ */
+@Composable
+private fun AppListContextBar(
+    visible: Boolean,
+    updateCount: Int,
+    refreshing: Boolean,
+    attentionCount: Int,
+    attentionOnly: Boolean,
+    onUpdateAll: () -> Unit,
+    onToggleAttention: () -> Unit,
+    cancelQueueAction: @Composable () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = GlassMotion.expandEnter,
+        exit = GlassMotion.expandExit,
+        label = "appListContextBar",
+    ) {
+        FlowRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (updateCount > 0) {
+                ContextActionChip(
+                    text = stringResource(R.string.context_update_all_count, updateCount),
+                    icon = AppSymbols.Update,
+                    onClick = onUpdateAll,
+                    enabled = !refreshing,
+                    emphasized = true,
+                )
+            }
+            cancelQueueAction()
+            if (attentionCount > 0) {
+                ContextActionChip(
+                    text = stringResource(R.string.context_health_attention_count, attentionCount),
+                    icon = AppSymbols.Filter,
+                    onClick = onToggleAttention,
+                    emphasized = attentionOnly,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContextActionChip(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    emphasized: Boolean = false,
+    contentDescription: String? = null,
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        minHeight = 36.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        colors = if (emphasized) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+    ) {
+        Icon(imageVector = icon, contentDescription = contentDescription, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(text = text, style = MiuixTheme.textStyles.footnote1)
+    }
+}
+
+@Composable
+private fun HealthEmptyState(onShowAll: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .padding(top = 24.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(76.dp)
+                    .squircleBackground(colors.secondaryContainer, 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = AppSymbols.Ok,
+                    contentDescription = null,
+                    modifier = Modifier.size(40.dp),
+                    tint = colors.onSecondaryContainer,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                text = stringResource(R.string.health_empty_title),
+                style = MiuixTheme.textStyles.title3,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = stringResource(R.string.health_empty_desc),
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onShowAll,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                Text(
+                    text = stringResource(R.string.health_show_all),
+                    color = colors.onPrimary,
+                    style = MiuixTheme.textStyles.button,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SearchResults(
     states: List<AppUiState>,
@@ -344,6 +486,7 @@ private fun SearchResults(
         items(results, key = { it.app.id }) { state ->
             Card(
                 modifier = Modifier
+                    .animateItem()
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp)
                     .padding(bottom = 10.dp),
@@ -450,6 +593,7 @@ private fun EmptyState(onGoAdd: () -> Unit) {
 
 @Composable
 private fun AppCard(
+    modifier: Modifier = Modifier,
     selected: Boolean,
     state: AppUiState,
     compact: Boolean,
@@ -464,20 +608,50 @@ private fun AppCard(
 ) {
     val app = state.app
     val colors = MiuixTheme.colorScheme
+    val cardColor by animateColorAsState(
+        targetValue = if (selected) {
+            lerp(colors.surfaceContainer, colors.primary, 0.14f)
+        } else {
+            colors.surfaceContainer
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "appCardSelection",
+    )
+    val animatedProgress by animateFloatAsState(
+        targetValue = if (downloading) (progress ?: 0f).coerceIn(0f, 1f) else 0f,
+        animationSpec = GlassMotion.progressSpec,
+        label = "appCardProgress",
+    )
+    val statusStage = when {
+        downloading -> CardStatusStage.Downloading
+        queued -> CardStatusStage.Queued
+        busy -> CardStatusStage.Busy
+        state.status == UpdateStatus.UPDATE_AVAILABLE -> CardStatusStage.Update
+        state.status == UpdateStatus.UP_TO_DATE -> CardStatusStage.UpToDate
+        else -> CardStatusStage.Other
+    }
+    val actionStage = when {
+        downloading || queued -> CardActionStage.Cancel
+        busy -> CardActionStage.Busy
+        state.status == UpdateStatus.UPDATE_AVAILABLE && !app.trackOnly -> CardActionStage.Update
+        state.status == UpdateStatus.NOT_INSTALLED && app.latestApkUrl != null && !app.trackOnly ->
+            CardActionStage.Install
+
+        state.status == UpdateStatus.UP_TO_DATE && state.installedVersion != null -> CardActionStage.Open
+        else -> CardActionStage.None
+    }
     Card(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .padding(bottom = if (compact) 6.dp else 12.dp),
         onClick = onClick,
+        colors = CardColors(color = cardColor, contentColor = colors.onSurface),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(
-                    if (selected) Modifier.background(colors.primary.copy(alpha = 0.15f))
-                        .semantics { this.selected = true } else Modifier,
-                )
+                .then(if (selected) Modifier.semantics { this.selected = true } else Modifier)
                 .padding(horizontal = 14.dp, vertical = if (compact) 8.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -542,42 +716,42 @@ private fun AppCard(
                 }
                 Spacer(Modifier.height(if (compact) 2.dp else 6.dp))
 
-                when {
-                    downloading -> {
-                        Text(
-                            text = if (progress != null) {
-                                stringResource(R.string.downloading_progress, (progress * 100).toInt())
-                            } else {
-                                stringResource(R.string.downloading)
-                            },
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = colors.primary,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        LinearProgressIndicator(
-                            progress = progress ?: 0f,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                AnimatedContent(
+                    targetState = statusStage,
+                    transitionSpec = { GlassMotion.stateIn togetherWith GlassMotion.stateOut },
+                    label = "appCardStatus",
+                ) { stage ->
+                    when (stage) {
+                        CardStatusStage.Downloading -> Column {
+                            Text(
+                                text = if (progress != null) {
+                                    stringResource(R.string.downloading_progress, (progress * 100).toInt())
+                                } else {
+                                    stringResource(R.string.downloading)
+                                },
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = colors.primary,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = animatedProgress,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
 
-                    queued -> {
-                        Text(
+                        CardStatusStage.Queued -> Text(
                             text = stringResource(R.string.download_queued),
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.primary,
                         )
-                    }
 
-                    busy -> {
-                        Text(
+                        CardStatusStage.Busy -> Text(
                             text = stringResource(R.string.installing),
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.primary,
                         )
-                    }
 
-                    state.status == UpdateStatus.UPDATE_AVAILABLE -> {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        CardStatusStage.Update -> Row(verticalAlignment = Alignment.CenterVertically) {
                             StatusBadge(
                                 text = stringResource(R.string.badge_update),
                                 container = colors.primaryContainer,
@@ -596,20 +770,16 @@ private fun AppCard(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                    }
 
-                    state.status == UpdateStatus.UP_TO_DATE -> {
-                        Text(
+                        CardStatusStage.UpToDate -> Text(
                             text = stringResource(R.string.up_to_date_with_version, state.installedVersion.orEmpty()),
                             style = MiuixTheme.textStyles.footnote1,
                             color = colors.onSurfaceVariantSummary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                    }
 
-                    else -> {
-                        Text(
+                        CardStatusStage.Other -> Text(
                             text = app.latestVersion?.let {
                                 stringResource(R.string.latest_version_short, it)
                             } ?: stringResource(R.string.not_installed),
@@ -634,12 +804,17 @@ private fun AppCard(
             }
             Spacer(Modifier.width(10.dp))
 
-            when {
-                downloading || queued -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+            AnimatedContent(
+                targetState = actionStage,
+                transitionSpec = { GlassMotion.stateIn togetherWith GlassMotion.stateOut },
+                contentAlignment = Alignment.CenterEnd,
+                label = "appCardAction",
+            ) { stage ->
+                when (stage) {
+                    CardActionStage.Cancel -> Row(verticalAlignment = Alignment.CenterVertically) {
                         if (downloading) {
                             Text(
-                                text = "${((progress ?: 0f) * 100).toInt()}%",
+                                text = "${(animatedProgress * 100).toInt()}%",
                                 style = MiuixTheme.textStyles.footnote1,
                                 color = colors.primary,
                             )
@@ -652,18 +827,14 @@ private fun AppCard(
                             textStyle = MiuixTheme.textStyles.footnote1,
                         )
                     }
-                }
 
-                busy -> {
-                    Text(
+                    CardActionStage.Busy -> Text(
                         text = "…",
                         style = MiuixTheme.textStyles.footnote1,
                         color = colors.primary,
                     )
-                }
 
-                state.status == UpdateStatus.UPDATE_AVAILABLE && !app.trackOnly -> {
-                    Button(
+                    CardActionStage.Update -> Button(
                         onClick = onAction,
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
@@ -682,10 +853,8 @@ private fun AppCard(
                             color = colors.onPrimary,
                         )
                     }
-                }
 
-                state.status == UpdateStatus.NOT_INSTALLED && app.latestApkUrl != null && !app.trackOnly -> {
-                    Button(
+                    CardActionStage.Install -> Button(
                         onClick = onAction,
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
@@ -704,21 +873,25 @@ private fun AppCard(
                             color = colors.onSecondaryVariant,
                         )
                     }
-                }
 
-                state.status == UpdateStatus.UP_TO_DATE && state.installedVersion != null -> {
-                    TextButton(
+                    CardActionStage.Open -> TextButton(
                         text = stringResource(R.string.action_open),
                         onClick = onAction,
                         minHeight = 34.dp,
                         insideMargin = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
                         textStyle = MiuixTheme.textStyles.footnote1,
                     )
+
+                    CardActionStage.None -> Unit
                 }
             }
         }
     }
 }
+
+private enum class CardStatusStage { Downloading, Queued, Busy, Update, UpToDate, Other }
+
+private enum class CardActionStage { Cancel, Busy, Update, Install, Open, None }
 
 @Composable
 private fun healthBadgeText(health: UpdateHealthReport?): String? = when {

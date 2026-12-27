@@ -1,5 +1,7 @@
 package dev.bikram.obtainnext.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -156,13 +158,22 @@ fun AddAppContent(
                         enabled = !loading,
                         lineLimits = TextFieldLineLimits.SingleLine,
                     )
-                    if (detected != null) {
-                        Spacer(Modifier.height(10.dp))
-                        StatusBadge(
-                            text = stringResource(R.string.detected_source, detected),
-                            container = colors.primaryContainer,
-                            content = colors.onPrimaryContainer,
-                        )
+                    val shownDetected = rememberLastNonNull(detected)
+                    AnimatedVisibility(
+                        visible = detected != null,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
+                        if (shownDetected != null) {
+                            Column {
+                                Spacer(Modifier.height(10.dp))
+                                StatusBadge(
+                                    text = stringResource(R.string.detected_source, shownDetected),
+                                    container = colors.primaryContainer,
+                                    content = colors.onPrimaryContainer,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -211,89 +222,98 @@ fun AddAppContent(
                     )
                     add(
                         CardItem("on_demand") {
-                            SwitchPreference(
-                                title = stringResource(R.string.track_on_demand_title),
-                                summary = stringResource(R.string.track_on_demand_summary),
-                                checked = onDemandOnly,
-                                onCheckedChange = { onDemandOnly = it },
-                                enabled = !loading,
-                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .animateContentSize(GlassMotion.sizeChangeSpec),
+                            ) {
+                                SwitchPreference(
+                                    title = stringResource(R.string.track_on_demand_title),
+                                    summary = stringResource(R.string.track_on_demand_summary),
+                                    checked = onDemandOnly,
+                                    onCheckedChange = { onDemandOnly = it },
+                                    enabled = !loading,
+                                )
+                                // Advanced rows live inside the same card item so the
+                                // grouped card's corner radius never jumps while expanding.
+                                AnimatedVisibility(
+                                    visible = showAdvanced,
+                                    enter = GlassMotion.expandEnter,
+                                    exit = GlassMotion.expandExit,
+                                ) {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        SwitchPreference(
+                                            title = stringResource(R.string.apk_filter_invert_title),
+                                            summary = stringResource(R.string.apk_filter_invert_summary),
+                                            checked = apkFilterInvert,
+                                            onCheckedChange = { apkFilterInvert = it },
+                                            enabled = !loading,
+                                        )
+                                        SwitchPreference(
+                                            title = stringResource(R.string.apk_fallback_older_title),
+                                            summary = stringResource(R.string.apk_fallback_older_summary),
+                                            checked = fallbackToOlderReleases,
+                                            onCheckedChange = { fallbackToOlderReleases = it },
+                                            enabled = !loading,
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
+                                        ) {
+                                            GlassTextField(
+                                                state = nameState,
+                                                label = stringResource(R.string.field_name_override),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = !loading,
+                                                lineLimits = TextFieldLineLimits.SingleLine,
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            GlassTextField(
+                                                state = versionState,
+                                                label = stringResource(R.string.field_version_regex_optional),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = !loading,
+                                                lineLimits = TextFieldLineLimits.SingleLine,
+                                            )
+                                            Spacer(Modifier.height(10.dp))
+                                            GlassTextField(
+                                                state = apkFilterState,
+                                                label = stringResource(R.string.field_apk_filter_optional),
+                                                modifier = Modifier.fillMaxWidth(),
+                                                enabled = !loading,
+                                                lineLimits = TextFieldLineLimits.SingleLine,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         },
                     )
-                    if (showAdvanced) {
-                        add(
-                            CardItem("apk_invert") {
-                                SwitchPreference(
-                                    title = stringResource(R.string.apk_filter_invert_title),
-                                    summary = stringResource(R.string.apk_filter_invert_summary),
-                                    checked = apkFilterInvert,
-                                    onCheckedChange = { apkFilterInvert = it },
-                                    enabled = !loading,
-                                )
-                            },
-                        )
-                        add(
-                            CardItem("apk_fallback") {
-                                SwitchPreference(
-                                    title = stringResource(R.string.apk_fallback_older_title),
-                                    summary = stringResource(R.string.apk_fallback_older_summary),
-                                    checked = fallbackToOlderReleases,
-                                    onCheckedChange = { fallbackToOlderReleases = it },
-                                    enabled = !loading,
-                                )
-                            },
-                        )
-                        add(
-                            CardItem("advanced_fields") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 14.dp),
-                                ) {
-                                    GlassTextField(
-                                        state = nameState,
-                                        label = stringResource(R.string.field_name_override),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !loading,
-                                        lineLimits = TextFieldLineLimits.SingleLine,
-                                    )
-                                    Spacer(Modifier.height(10.dp))
-                                    GlassTextField(
-                                        state = versionState,
-                                        label = stringResource(R.string.field_version_regex_optional),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !loading,
-                                        lineLimits = TextFieldLineLimits.SingleLine,
-                                    )
-                                    Spacer(Modifier.height(10.dp))
-                                    GlassTextField(
-                                        state = apkFilterState,
-                                        label = stringResource(R.string.field_apk_filter_optional),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enabled = !loading,
-                                        lineLimits = TextFieldLineLimits.SingleLine,
-                                    )
-                                }
-                            },
-                        )
-                    }
                 },
             )
 
             // ---------------------------------------------------------- error
-            if (error != null) {
-                item(key = "error") {
-                    CardSegment(
-                        isFirst = true,
-                        isLast = true,
-                        color = colors.errorContainer,
-                        contentColor = colors.onErrorContainer,
-                        insidePadding = PaddingValues(16.dp),
-                    ) {
-                        Text(
-                            text = error.orEmpty(),
-                            style = MiuixTheme.textStyles.body2,
-                        )
+            item(key = "error") {
+                val shownError = rememberLastNonNull(error)
+                AnimatedVisibility(
+                    visible = error != null,
+                    enter = GlassMotion.expandEnter,
+                    exit = GlassMotion.expandExit,
+                ) {
+                    if (shownError != null) {
+                        CardSegment(
+                            isFirst = true,
+                            isLast = true,
+                            color = colors.errorContainer,
+                            contentColor = colors.onErrorContainer,
+                            insidePadding = PaddingValues(16.dp),
+                        ) {
+                            Text(
+                                text = shownError,
+                                style = MiuixTheme.textStyles.body2,
+                            )
+                        }
                     }
                 }
             }
@@ -349,9 +369,15 @@ fun AddAppContent(
                             color = if (urlText.isNotBlank() && !loading) colors.onPrimary else colors.disabledOnPrimaryButton,
                         )
                     }
-                    if (loading) {
-                        Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    AnimatedVisibility(
+                        visible = loading,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(10.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
@@ -408,16 +434,22 @@ fun AddAppContent(
                             color = colors.onPrimary,
                         )
                     }
-                    if (batchLoading) {
-                        Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    AnimatedVisibility(
+                        visible = batchLoading,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
+                    ) {
+                        Column {
+                            Spacer(Modifier.height(10.dp))
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
                     }
                 }
             }
             item(key = "batch_picker") {
                 CardSegment(
                     isFirst = false,
-                    isLast = batchResult == null && batchFailures.isEmpty(),
+                    isLast = true,
                     outerBottomPadding = 12.dp,
                 ) {
                     ArrowPreference(
@@ -437,31 +469,42 @@ fun AddAppContent(
                             }
                         },
                     )
-                }
-            }
-            if (batchResult != null) {
-                item(key = "batch_result") {
-                    CardSegment(
-                        isFirst = false,
-                        isLast = batchFailures.isEmpty(),
-                        insidePadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    // Batch outcome rows live inside the picker card so showing or
+                    // clearing them never changes the card's rounded corners.
+                    val shownBatchResult = rememberLastNonNull(batchResult)
+                    AnimatedVisibility(
+                        visible = batchResult != null,
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
                     ) {
-                        Text(text = batchResult.orEmpty(), style = MiuixTheme.textStyles.body2)
+                        if (shownBatchResult != null) {
+                            Text(
+                                text = shownBatchResult,
+                                style = MiuixTheme.textStyles.body2,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            )
+                        }
                     }
-                }
-            }
-            batchFailures.forEachIndexed { index, line ->
-                item(key = "batch_failure_$index") {
-                    CardSegment(
-                        isFirst = false,
-                        isLast = index == batchFailures.lastIndex,
-                        insidePadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                    val shownFailures = rememberLastNonNull(batchFailures.takeIf { it.isNotEmpty() })
+                    AnimatedVisibility(
+                        visible = batchFailures.isNotEmpty(),
+                        enter = GlassMotion.expandEnter,
+                        exit = GlassMotion.expandExit,
                     ) {
-                        Text(
-                            text = stringResource(R.string.batch_add_failed_line, index + 1, line),
-                            style = MiuixTheme.textStyles.footnote2,
-                            color = colors.onSurfaceVariantSummary,
-                        )
+                        Column(Modifier.fillMaxWidth()) {
+                            shownFailures?.forEachIndexed { index, line ->
+                                Text(
+                                    text = stringResource(R.string.batch_add_failed_line, index + 1, line),
+                                    style = MiuixTheme.textStyles.footnote2,
+                                    color = colors.onSurfaceVariantSummary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -556,7 +599,11 @@ fun AddAppContent(
                     .fillMaxHeight(0.45f)
                     .verticalScroll(rememberScrollState()),
             ) {
-                if (pickerLoading) {
+                AnimatedVisibility(
+                    visible = pickerLoading,
+                    enter = GlassMotion.expandEnter,
+                    exit = GlassMotion.expandExit,
+                ) {
                     LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                 }
                 visibleCandidates.forEach { candidate ->

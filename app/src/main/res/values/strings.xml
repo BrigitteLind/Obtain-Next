@@ -54,6 +54,11 @@
     <string name="action_update">Update</string>
     <string name="action_install">Install</string>
     <string name="action_open">Open</string>
+    <string name="action_expand_more">Show more</string>
+    <string name="action_collapse_less">Show less</string>
+    <string name="context_update_all_count">Update all (%1$d)</string>
+    <string name="context_cancel_queue_count">Cancel queue (%1$d)</string>
+    <string name="context_health_attention_count">Needs attention (%1$d)</string>
     <string name="footer_pull">Pull down to check all apps for updates</string>
 
     <!-- Detail -->
@@ -337,6 +342,9 @@
     <string name="health_badge_failing">Check failing</string>
     <string name="health_badge_stale">Stale</string>
     <string name="health_msg_dismissed">Warning ignored for %1$s</string>
+    <string name="health_show_all">Show all apps</string>
+    <string name="health_empty_title">No apps need attention</string>
+    <string name="health_empty_desc">Tracked apps are healthy or up to date.</string>
 
     <!-- Track-only and on-demand checks -->
     <string name="track_only_title">Track only</string>

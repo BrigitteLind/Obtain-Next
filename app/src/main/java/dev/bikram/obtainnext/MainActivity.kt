@@ -11,6 +11,17 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -26,6 +37,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +50,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.bikram.obtainnext.data.AppUiState
 import dev.bikram.obtainnext.data.UpdateStatus
 import dev.bikram.obtainnext.data.InstallMethod
 import androidx.compose.runtime.key
@@ -57,6 +72,7 @@ import dev.bikram.obtainnext.ui.AppListContent
 import dev.bikram.obtainnext.ui.AppSymbols
 import dev.bikram.obtainnext.ui.BackupContent
 import dev.bikram.obtainnext.ui.GlassDialogTextButton
+import dev.bikram.obtainnext.ui.GlassMotion
 import dev.bikram.obtainnext.ui.LocalBlurEnabled
 import dev.bikram.obtainnext.ui.LocalNavigationRail
 import dev.bikram.obtainnext.ui.LocalPageBackdrop
@@ -144,6 +160,17 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     val useRail = rememberIsWideScreen() && !settings.wideScreenBottomBar
     val fullDetail = !split && tab == 0 && detailState != null
     val showBottomBar = !useRail && !fullDetail
+    // Drives the bottom bar's enter/exit. Initialised at the current visibility so the first
+    // frame does not animate, and read by the backdrop host so blur sampling survives the exit.
+    val bottomBarTransition = remember { MutableTransitionState(showBottomBar) }
+    bottomBarTransition.targetState = showBottomBar
+    val bottomBarPresent = showBottomBar || !bottomBarTransition.isIdle
+    // Keep the last selected detail alive through the closing transition, otherwise the
+    // outgoing AnimatedContent page would lose its state (and render blank) while sliding out.
+    val lastDetailState = remember { mutableStateOf<AppUiState?>(null) }
+    SideEffect { if (detailState != null) lastDetailState.value = detailState }
+    val paneDetailState = detailState ?: lastDetailState.value
+    val directionSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
 
     val appsLabel = stringResource(R.string.nav_apps)
     val addLabel = stringResource(R.string.nav_add)
@@ -245,7 +272,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     ) {
         // Only one navigation surface is visible. Create its sampling layer under the master
         // blur switch so changing the switch also affects the rail and floating bar.
-        val navigationBackdrop = if (useRail || showBottomBar) rememberBlurBackdrop() else null
+        val navigationBackdrop = if (useRail || bottomBarPresent) rememberBlurBackdrop() else null
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -256,7 +283,13 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0),
                 bottomBar = {
-                    if (showBottomBar) {
+                    AnimatedVisibility(
+                        visibleState = bottomBarTransition,
+                        enter = slideInVertically(animationSpec = GlassMotion.barExpand()) { fullHeight -> fullHeight } +
+                            fadeIn(animationSpec = GlassMotion.fadeInSpec),
+                        exit = slideOutVertically(animationSpec = GlassMotion.barCollapse()) { fullHeight -> fullHeight } +
+                            fadeOut(animationSpec = GlassMotion.fadeOutSpec),
+                    ) {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                             GlassNavigationBar(
                                 items = glassItems,
@@ -303,75 +336,115 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                     },
                                 ),
                         ) {
-                            if (appearanceOpen) {
-                                AppearanceContent(
-                                    vm = vm,
-                                    settings = settings,
-                                    bottomPadding = pageBottomPadding,
-                                    onBack = { appearanceOpen = false },
-                                )
-                            } else {
-                                when (tab) {
-                                    0 -> AppPanes(
-                                        width = width,
-                                        hasDetail = detailState != null,
-                                        empty = firstId == null,
-                                        list = {
-                                            AppListContent(
-                                                vm = vm,
-                                                states = states,
-                                                refreshing = refreshing,
-                                                downloading = downloading,
-                                                progress = progress,
-                                                busyInstalling = busyInstalling,
-                                                topBarExpandable = settings.topBarExpandable,
-                                                cardCompact = settings.cardCompact,
-                                                bottomPadding = pageBottomPadding,
-                                                selectedAppId = detailId,
-                                                onOpenDetail = { id ->
-                                                    detailId = id
-                                                    detailClosedByUser = false
+                            AnimatedContent(
+                                targetState = appearanceOpen,
+                                modifier = Modifier.fillMaxSize(),
+                                transitionSpec = {
+                                    if (targetState) {
+                                        // Secondary page opens as a push from the end edge; the
+                                        // tab underneath drifts a little and fades for depth.
+                                        (slideInHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
+                                            directionSign * fullWidth
+                                        } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
+                                            (slideOutHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
+                                                -directionSign * fullWidth / 5
+                                            } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
+                                    } else {
+                                        // Closing reverses the motion so back feels like a pop.
+                                        (slideInHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
+                                            -directionSign * fullWidth / 5
+                                        } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
+                                            (slideOutHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
+                                                directionSign * fullWidth
+                                            } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
+                                    }
+                                },
+                                label = "appearancePage",
+                            ) { open ->
+                                if (open) {
+                                    AppearanceContent(
+                                        vm = vm,
+                                        settings = settings,
+                                        bottomPadding = pageBottomPadding,
+                                        onBack = { appearanceOpen = false },
+                                    )
+                                } else {
+                                    Crossfade(
+                                        targetState = tab,
+                                        modifier = Modifier.fillMaxSize(),
+                                        animationSpec = GlassMotion.crossfadeSpec,
+                                        label = "tabPage",
+                                    ) { currentTab ->
+                                        when (currentTab) {
+                                            0 -> AppPanes(
+                                                width = width,
+                                                hasDetail = detailState != null,
+                                                empty = firstId == null,
+                                                list = {
+                                                    AppListContent(
+                                                        vm = vm,
+                                                        states = states,
+                                                        refreshing = refreshing,
+                                                        downloading = downloading,
+                                                        progress = progress,
+                                                        busyInstalling = busyInstalling,
+                                                        topBarExpandable = settings.topBarExpandable,
+                                                        cardCompact = settings.cardCompact,
+                                                        bottomPadding = pageBottomPadding,
+                                                        selectedAppId = detailId,
+                                                        onOpenDetail = { id ->
+                                                            detailId = id
+                                                            detailClosedByUser = false
+                                                        },
+                                                        onGoAdd = { tab = 1 },
+                                                    )
                                                 },
-                                                onGoAdd = { tab = 1 },
-                                            )
-                                        },
-                                    ) {
-                                        if (detailState != null) key(detailState.app.id) {
-                                            AppDetailContent(
+                                            ) {
+                                                // Render the detail for the state captured by the
+                                                // page transition, not the live selection, so the
+                                                // outgoing detail keeps its content while animating.
+                                                val shownState = paneDetailState
+                                                if (shownState != null) {
+                                                    val shownId = shownState.app.id
+                                                    key(shownId) {
+                                                        AppDetailContent(
+                                                            vm = vm,
+                                                            state = shownState,
+                                                            checking = checking.contains(shownId),
+                                                            downloading = downloading.contains(shownId),
+                                                            progress = progress[shownId],
+                                                            busy = busyInstalling.contains(shownId),
+                                                            rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
+                                                                rootAvailable == true,
+                                                            bottomPadding = pageBottomPadding,
+                                                            onBack = if (split) null else closeDetail,
+                                                        )
+                                                    }
+                                                }
+                                            }
+
+                                            1 -> AddAppContent(
                                                 vm = vm,
-                                                state = detailState,
-                                                checking = checking.contains(detailState.app.id),
-                                                downloading = downloading.contains(detailState.app.id),
-                                                progress = progress[detailState.app.id],
-                                                busy = busyInstalling.contains(detailState.app.id),
-                                                rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
-                                                    rootAvailable == true,
+                                                defaultIncludePrereleases = settings.includePrereleasesDefault,
                                                 bottomPadding = pageBottomPadding,
-                                                onBack = if (split) null else closeDetail,
+                                                onAdded = { tab = 0 },
+                                            )
+
+                                            2 -> BackupContent(
+                                                vm = vm,
+                                                settings = settings,
+                                                bottomPadding = pageBottomPadding,
+                                            )
+
+                                            else -> SettingsContent(
+                                                vm = vm,
+                                                settings = settings,
+                                                rootAvailable = rootAvailable,
+                                                bottomPadding = pageBottomPadding,
+                                                onOpenAppearance = { appearanceOpen = true },
                                             )
                                         }
                                     }
-
-                                    1 -> AddAppContent(
-                                        vm = vm,
-                                        defaultIncludePrereleases = settings.includePrereleasesDefault,
-                                        bottomPadding = pageBottomPadding,
-                                        onAdded = { tab = 0 },
-                                    )
-
-                                    2 -> BackupContent(
-                                        vm = vm,
-                                        settings = settings,
-                                        bottomPadding = pageBottomPadding,
-                                    )
-
-                                    else -> SettingsContent(
-                                        vm = vm,
-                                        settings = settings,
-                                        rootAvailable = rootAvailable,
-                                        bottomPadding = pageBottomPadding,
-                                        onOpenAppearance = { appearanceOpen = true },
-                                    )
                                 }
                             }
                         }
