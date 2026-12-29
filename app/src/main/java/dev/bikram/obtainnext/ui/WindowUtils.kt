@@ -28,6 +28,9 @@ val LocalTopBarStartInset = staticCompositionLocalOf<() -> Dp> { { 0.dp } }
 /** Only a visible rail can obstruct the title or search field when collapsed. */
 val LocalNavigationRail = staticCompositionLocalOf<GlassNavigationRailState?> { null }
 
+/** Window X of the rail viewport's physical left edge (after the rail's own window-inset padding). */
+val LocalNavigationRailViewportStartPx = staticCompositionLocalOf { 0f }
+
 val LocalHorizontalCutoutSides = staticCompositionLocalOf { WindowInsetsSides.Horizontal }
 
 private val WideScreenMinWidth = 600.dp

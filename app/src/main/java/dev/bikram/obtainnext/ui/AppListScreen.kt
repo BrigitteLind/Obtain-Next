@@ -34,6 +34,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -47,6 +48,9 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
@@ -83,6 +87,34 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+/**
+ * Top avoidance for the search overlay bar so the collapsed rail capsule does not overlap it.
+ * Applied only when the capsule's horizontal span intersects this container, smoothly scaling
+ * with rail collapse progress (`1 - progress`) during morph transitions.
+ */
+internal fun resolveSearchTopPaddingAvoidance(
+    railCollapsedStart: Dp,
+    railCollapsedWidth: Dp,
+    railViewportStartX: Dp,
+    containerWindowStartX: Dp,
+    containerWidth: Dp,
+    capsuleClearance: Dp,
+    railProgress: Float,
+): Dp {
+    if (railProgress >= 1f) return 0.dp
+    if (!doesCollapsedCapsuleIntersectHorizontally(
+            railCollapsedStart = railCollapsedStart,
+            railCollapsedWidth = railCollapsedWidth,
+            railViewportStartX = railViewportStartX,
+            targetWindowStartX = containerWindowStartX,
+            targetWidth = containerWidth,
+        )
+    ) {
+        return 0.dp
+    }
+    return capsuleClearance * (1f - railProgress)
+}
 
 @Composable
 fun AppListContent(
@@ -176,17 +208,42 @@ fun AppListContent(
     }
     val searchLabel = stringResource(R.string.search_hint)
     val rail = LocalNavigationRail.current
+    val railViewportStartPx = LocalNavigationRailViewportStartPx.current
+    val density = LocalDensity.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    var containerWindowStartPx by remember { mutableFloatStateOf(0f) }
+    var containerWidthPx by remember { mutableIntStateOf(0) }
     val searchTopPadding = {
-        if (rail == null) 0.dp else with(GlassNavigationRailDefaults) {
-            val capsuleTop = (Margin - statusBarTop).coerceAtLeast(CollapsedTop)
-            (capsuleTop + CollapsedHeight + 4.dp) * (1f - rail.progress)
+        if (rail == null) {
+            0.dp
+        } else {
+            val capsuleClearance = with(GlassNavigationRailDefaults) {
+                (Margin - statusBarTop).coerceAtLeast(CollapsedTop) + CollapsedHeight + 4.dp
+            }
+            with(density) {
+                resolveSearchTopPaddingAvoidance(
+                    railCollapsedStart = rail.collapsedStart,
+                    railCollapsedWidth = rail.collapsedWidth,
+                    railViewportStartX = railViewportStartPx.toDp(),
+                    containerWindowStartX = containerWindowStartPx.toDp(),
+                    containerWidth = containerWidthPx.toDp(),
+                    capsuleClearance = capsuleClearance,
+                    railProgress = rail.progress,
+                )
+            }
         }
     }
 
     BackHandler(enabled = searchExpanded) { requestSearchClose(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                containerWindowStartPx = coords.positionInWindow().x
+                containerWidthPx = coords.size.width
+            },
+    ) {
         Scaffold(
             modifier = Modifier
                 .fillMaxSize()

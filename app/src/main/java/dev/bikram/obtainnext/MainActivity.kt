@@ -51,6 +51,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +65,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -92,6 +95,7 @@ import dev.bikram.obtainnext.ui.GlassDialogTextButton
 import dev.bikram.obtainnext.ui.GlassMotion
 import dev.bikram.obtainnext.ui.LocalBlurEnabled
 import dev.bikram.obtainnext.ui.LocalNavigationRail
+import dev.bikram.obtainnext.ui.LocalNavigationRailViewportStartPx
 import dev.bikram.obtainnext.ui.LocalPageBackdrop
 import dev.bikram.obtainnext.ui.LocalSearchBridge
 import dev.bikram.obtainnext.ui.SearchBridge
@@ -298,7 +302,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
         // Both are created whenever blur is active (page) or a sampling bar is visible (bars),
         // and stay attached while exiting so sampling survives transitions.
         val barsBackdrop = if (blurActive && (useRail || bottomBarPresent)) {
-            rememberLayerBackdrop()
+            rememberLayerBackdrop(backgroundColor = colors.surface)
         } else {
             null
         }
@@ -310,6 +314,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
         }
 
         var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+        var railViewportStartPx by remember { mutableFloatStateOf(0f) }
         val density = LocalDensity.current
         val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val pageBottomPadding = if (bottomBarPresent) {
@@ -349,6 +354,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                     ) {
                         CompositionLocalProvider(
                             LocalNavigationRail provides if (useRail) railState else null,
+                            LocalNavigationRailViewportStartPx provides railViewportStartPx,
                             LocalTopBarStartInset provides {
                                 if (useRail) {
                                     (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) * railState.progress
@@ -513,7 +519,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                             state = railState,
                             modifier = Modifier.windowInsetsPadding(
                                 aligned.exclude(WindowInsets(bottom = GlassNavigationRailDefaults.Margin)),
-                            ),
+                            ).onGloballyPositioned { railViewportStartPx = it.positionInWindow().x },
                             defaultWindowInsetsPadding = false,
                             expandContentDescription = expandRailLabel,
                             collapseContentDescription = collapseRailLabel,

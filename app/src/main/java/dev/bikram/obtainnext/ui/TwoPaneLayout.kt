@@ -149,7 +149,7 @@ internal fun AppPanes(
     // Reserve the rail once, outside both panes, so it never squeezes the list controls.
     val bounds = Modifier.fillMaxSize().horizontalCutoutPadding()
     val colors = MiuixTheme.colorScheme
-    CompositionLocalProvider(LocalTopBarStartInset provides { 0.dp }, LocalNavigationRail provides null) {
+    CompositionLocalProvider(LocalTopBarStartInset provides { 0.dp }) {
         Row(bounds) {
             Box(Modifier.width(listPaneWidthDp(width.value).dp).fillMaxHeight()) { list() }
             Box(Modifier.width(1.dp).fillMaxHeight().background(colors.onSurface.copy(alpha = 0.12f)))
