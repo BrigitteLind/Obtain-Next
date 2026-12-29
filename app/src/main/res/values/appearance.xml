@@ -8,6 +8,9 @@
     <string name="appearance_badge">Show update badge</string>
     <string name="appearance_badge_summary">Show the number of available updates on the Apps tab</string>
     <string name="appearance_effects">Glass effects</string>
+    <string name="appearance_smooth_corners">Smooth corners</string>
+    <string name="appearance_smooth_corners_summary">Use continuous smooth curves on cards and controls</string>
+    <string name="appearance_smooth_corners_unsupported">Smooth corners are not available on this device (Android 13+ required)</string>
     <string name="appearance_blur_unsupported">Glass blur is not available on this device</string>
     <string name="appearance_blur_required">Turn on glass blur effects to use this option</string>
     <string name="appearance_top_bar_blur">Progressive top bar blur</string>

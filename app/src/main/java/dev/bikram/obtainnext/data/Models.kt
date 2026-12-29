@@ -106,6 +106,8 @@ data class Settings(
     val thirdPartyInstallerPackage: String? = null,
     /** Enable glass blur effects on supported devices (Android 13+ runtime shaders). */
     val blurEnabled: Boolean = true,
+    /** Appearance: use smooth (squircle) corners on cards and surfaces. */
+    val smoothCorners: Boolean = true,
     /** Interface language tag: "system" (follow system), "zh-CN" or "en". */
     val language: String = "system",
     /** Opt in on this device only; never restored from an imported file. */

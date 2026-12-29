@@ -134,6 +134,7 @@ fun SettingsContent(
                 .scrollEndHaptic()
                 .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
+            overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = bottomPadding + 28.dp,
@@ -384,19 +385,22 @@ fun SettingsContent(
         summary = stringResource(R.string.token_description),
         onDismissRequest = { showToken = false },
     ) {
-        if (showToken) TokenEditor(
+        TokenEditor(
+            active = showToken,
             hasToken = hasToken,
-            onDismiss = { showToken = false },
+            onDismiss = { if (showToken) showToken = false },
             onSave = { token ->
-                vm.saveGitHubToken(token)
-                showToken = false
+                if (showToken) {
+                    vm.saveGitHubToken(token)
+                    showToken = false
+                }
             },
         )
     }
 }
 
 @Composable
-private fun TokenEditor(hasToken: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+private fun TokenEditor(active: Boolean, hasToken: Boolean, onDismiss: () -> Unit, onSave: (String) -> Unit) {
     // Avoid rememberTextFieldState: its Saver would include the token in the saved instance state.
     val input = remember { TextFieldState() }
     val colors = MiuixTheme.colorScheme
@@ -406,7 +410,7 @@ private fun TokenEditor(hasToken: Boolean, onDismiss: () -> Unit, onSave: (Strin
         BasicSecureTextField(
             state = input,
             modifier = Modifier.fillMaxWidth()
-                .background(colors.secondaryContainer, RoundedCornerShape(14.dp))
+                .background(colors.secondaryContainer, top.yukonga.miuix.kmp.squircle.rememberSquircleShape(RoundedCornerShape(14.dp)))
                 .padding(16.dp)
                 .semantics { contentDescription = label },
             textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onSurface),
@@ -420,6 +424,7 @@ private fun TokenEditor(hasToken: Boolean, onDismiss: () -> Unit, onSave: (Strin
         ) {
             GlassDialogTextButton(
                 text = stringResource(R.string.token_remove),
+                enabled = active,
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onSave("") },
                 role = GlassDialogButtonRole.Destructive,
@@ -429,12 +434,13 @@ private fun TokenEditor(hasToken: Boolean, onDismiss: () -> Unit, onSave: (Strin
             GlassDialogTextButton(
                 text = stringResource(R.string.common_cancel),
                 onClick = onDismiss,
+                enabled = active,
                 modifier = Modifier.weight(1f),
             )
             GlassDialogTextButton(
                 text = stringResource(R.string.common_save),
                 onClick = { onSave(input.text.toString().trim()) },
-                enabled = input.text.isNotBlank(),
+                enabled = active && input.text.isNotBlank(),
                 modifier = Modifier.weight(1f),
                 role = GlassDialogButtonRole.Primary,
             )

@@ -39,7 +39,7 @@
 
     <!-- App list -->
     <string name="search_hint">搜索应用</string>
-    <string name="search_empty">没有匹配的应用</string>
+    <string name="search_restore_last">恢复上次搜索</string>
     <string name="empty_title">还没有跟踪任何应用</string>
     <string name="empty_desc">支持跟踪 GitHub、F-Droid、GitLab、Codeberg、APK 直链，以及任何包含 APK 链接的网页。</string>
     <string name="empty_add">添加第一个应用</string>
@@ -181,7 +181,7 @@
     <string name="root_status_refresh_summary">点击重新检测</string>
     <string name="section_about">关于</string>
     <string name="about_title">Obtain-Next</string>
-    <string name="about_desc">版本 v4 · 使用 Kotlin、Jetpack Compose 和 miuix（0.9.5-rc06）构建。</string>
+    <string name="about_desc">版本 v4 · 使用 Kotlin、Jetpack Compose 和 miuix（0.9.5-rc07）构建。</string>
     <string name="link_obtainx_title">上游项目：ObtainX</string>
     <string name="link_obtainx_summary">github.com/bikram-agarwal/ObtainX</string>
     <string name="link_miuix_title">miuix UI 库</string>

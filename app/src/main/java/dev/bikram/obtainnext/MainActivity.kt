@@ -1,7 +1,12 @@
 package dev.bikram.obtainnext
 
+import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -26,12 +31,19 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -49,10 +61,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainnext.data.AppUiState
@@ -76,11 +93,12 @@ import dev.bikram.obtainnext.ui.GlassMotion
 import dev.bikram.obtainnext.ui.LocalBlurEnabled
 import dev.bikram.obtainnext.ui.LocalNavigationRail
 import dev.bikram.obtainnext.ui.LocalPageBackdrop
+import dev.bikram.obtainnext.ui.LocalSearchBridge
+import dev.bikram.obtainnext.ui.SearchBridge
 import dev.bikram.obtainnext.ui.LocalTopBarBlur
 import dev.bikram.obtainnext.ui.LocalTopBarStartInset
 import dev.bikram.obtainnext.ui.LocalizedApp
 import dev.bikram.obtainnext.ui.ObtainXTheme
-import dev.bikram.obtainnext.ui.PageBackdropBox
 import dev.bikram.obtainnext.ui.PermissionDialog
 import dev.bikram.obtainnext.ui.SettingsContent
 import dev.bikram.obtainnext.ui.rememberBlurBackdrop
@@ -94,8 +112,10 @@ import top.yukonga.miuix.kmp.basic.SnackbarHostState
 import top.yukonga.miuix.kmp.basic.SnackbarResult
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.glass.GlassNavigationRail
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
@@ -114,6 +134,7 @@ class MainActivity : ComponentActivity() {
             val settings by vm.settings.collectAsStateWithLifecycle()
             LocalizedApp(settings.language) {
                 ObtainXTheme(settings) {
+                    AppHostSystemChrome()
                     ObtainXApp(vm)
                 }
             }
@@ -266,83 +287,81 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     }
 
     val shaderSupported = remember { isRuntimeShaderSupported() }
+    val blurActive = settings.blurEnabled && shaderSupported
     CompositionLocalProvider(
-        LocalBlurEnabled provides (settings.blurEnabled && shaderSupported),
+        LocalBlurEnabled provides blurActive,
         LocalTopBarBlur provides settings.topBarBlur,
     ) {
-        // Only one navigation surface is visible. Create its sampling layer under the master
-        // blur switch so changing the switch also affects the rail and floating bar.
-        val navigationBackdrop = if (useRail || bottomBarPresent) rememberBlurBackdrop() else null
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(colors.surface),
-        ) {
+        // Official sampling layers (surfaces.md):
+        // - bars: the scrolling page content only, sampled by bottom bar and rail (behindRail).
+        // - page: the whole screen including visible bars and rail, sampled by dialogs/dropdowns.
+        // Both are created whenever blur is active (page) or a sampling bar is visible (bars),
+        // and stay attached while exiting so sampling survives transitions.
+        val barsBackdrop = if (blurActive && (useRail || bottomBarPresent)) {
+            rememberLayerBackdrop()
+        } else {
+            null
+        }
+        val pageBackdrop = if (blurActive) rememberLayerBackdrop() else null
+
+        val safe = WindowInsets.systemBars.union(WindowInsets.captionBar).union(WindowInsets.displayCutout)
+        val aligned = remember(safe) {
+            safe.union(WindowInsets(top = GlassNavigationRailDefaults.MinTopInset))
+        }
+
+        var bottomBarHeightPx by remember { mutableIntStateOf(0) }
+        val density = LocalDensity.current
+        val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val pageBottomPadding = if (bottomBarPresent) {
+            if (bottomBarHeightPx > 0) with(density) { bottomBarHeightPx.toDp() } else 56.dp + navBottomInset
+        } else {
+            navBottomInset
+        }
+
+        val searchBridge = remember { SearchBridge() }
+        CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop, LocalSearchBridge provides searchBridge) {
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = Color.Transparent,
                 contentWindowInsets = WindowInsets(0),
-                bottomBar = {
-                    AnimatedVisibility(
-                        visibleState = bottomBarTransition,
-                        enter = slideInVertically(animationSpec = GlassMotion.barExpand()) { fullHeight -> fullHeight } +
-                            fadeIn(animationSpec = GlassMotion.fadeInSpec),
-                        exit = slideOutVertically(animationSpec = GlassMotion.barCollapse()) { fullHeight -> fullHeight } +
-                            fadeOut(animationSpec = GlassMotion.fadeOutSpec),
-                    ) {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
-                            GlassNavigationBar(
-                                items = glassItems,
-                                selectedIndex = tab,
-                                onSelect = selectTab,
-                                backdrop = navigationBackdrop,
-                                modifier = Modifier.widthIn(max = 520.dp).padding(horizontal = 24.dp),
-                            )
-                        }
-                    }
-                },
                 snackbarHost = { SnackbarHost(state = snackbarHostState) },
-            ) { innerPadding ->
-                // The page backdrop wraps only the page content. Dialogs and dropdowns are hosted
-                // by this root Scaffold above it, so their glass panels never sample themselves.
-                PageBackdropBox(modifier = Modifier.fillMaxSize()) {
-                    val report by vm.report.collectAsStateWithLifecycle()
-                    UpdateReportDialog(report, vm::dismissReport)
-                    PermissionDialog(vm)
-                    val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    val pageBottomPadding = if (showBottomBar) {
-                        innerPadding.calculateBottomPadding()
-                    } else {
-                        navBottomInset
-                    }
-                    CompositionLocalProvider(
-                        LocalNavigationRail provides if (useRail) railState else null,
-                        LocalTopBarStartInset provides {
-                            if (useRail) {
-                                (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) * railState.progress
-                            } else {
-                                0.dp
-                            }
-                        },
+            ) {
+                // Dialogs and dropdowns are hosted by this root Scaffold's popup host above
+                // everything below, so `page` never samples overlays or their scrims.
+                UpdateReportDialog(
+                    report = vm.report.collectAsStateWithLifecycle().value,
+                    dismiss = vm::dismissReport,
+                    blurActive = blurActive,
+                )
+                PermissionDialog(vm)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier)
+                        .background(colors.surface),
+                ) {
+                    // Pages only (no bottom bar, no rail): this is `bars` / `behindRail`.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (barsBackdrop != null) Modifier.layerBackdrop(barsBackdrop) else Modifier),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .then(
-                                    if (navigationBackdrop != null) {
-                                        Modifier.layerBackdrop(navigationBackdrop)
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
+                        CompositionLocalProvider(
+                            LocalNavigationRail provides if (useRail) railState else null,
+                            LocalTopBarStartInset provides {
+                                if (useRail) {
+                                    (GlassNavigationRailDefaults.Margin + GlassNavigationRailDefaults.ExpandedWidth) * railState.progress
+                                } else {
+                                    0.dp
+                                }
+                            },
                         ) {
                             AnimatedContent(
                                 targetState = appearanceOpen,
                                 modifier = Modifier.fillMaxSize(),
                                 transitionSpec = {
                                     if (targetState) {
-                                        // Secondary page opens as a push from the end edge; the
-                                        // tab underneath drifts a little and fades for depth.
                                         (slideInHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
                                             directionSign * fullWidth
                                         } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
@@ -350,7 +369,6 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                                 -directionSign * fullWidth / 5
                                             } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
                                     } else {
-                                        // Closing reverses the motion so back feels like a pop.
                                         (slideInHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
                                             -directionSign * fullWidth / 5
                                         } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
@@ -400,9 +418,6 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                                     )
                                                 },
                                             ) {
-                                                // Render the detail for the state captured by the
-                                                // page transition, not the live selection, so the
-                                                // outgoing detail keeps its content while animating.
                                                 val shownState = paneDetailState
                                                 if (shownState != null) {
                                                     val shownId = shownState.app.id
@@ -449,14 +464,57 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                             }
                         }
                     }
+
+                    // Bottom navigation bar overlays the page box so it is recorded in `page`
+                    // (for dialogs/menus) but excluded from `bars` (so it never samples itself).
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        AnimatedVisibility(
+                            visibleState = bottomBarTransition,
+                            enter = slideInVertically(animationSpec = GlassMotion.barExpand()) { fullHeight -> fullHeight } +
+                                fadeIn(animationSpec = GlassMotion.fadeInSpec),
+                            exit = slideOutVertically(animationSpec = GlassMotion.barCollapse()) { fullHeight -> fullHeight } +
+                                fadeOut(animationSpec = GlassMotion.fadeOutSpec),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { bottomBarHeightPx = it.height },
+                                contentAlignment = Alignment.BottomCenter,
+                            ) {
+                                GlassNavigationBar(
+                                    items = glassItems,
+                                    selectedIndex = tab,
+                                    onSelect = { index ->
+                                        searchBridge.closeActive?.invoke()
+                                        selectTab(index)
+                                    },
+                                    backdrop = barsBackdrop,
+                                    capsuleMaxWidth = GlassNavigationBarDefaults.maxWidth(glassItems.size),
+                                    modifier = Modifier.padding(horizontal = 24.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    // Rail samples `bars` (pages + top app bar, excluding the rail itself) and
+                    // is drawn inside `page` so dialogs and menus include the visible rail.
                     if (useRail) {
                         GlassNavigationRail(
                             items = glassItems,
                             selectedIndex = if (fullDetail) -1 else tab,
-                            onSelect = selectTab,
-                            backdrop = navigationBackdrop,
+                            onSelect = { index ->
+                                searchBridge.closeActive?.invoke()
+                                selectTab(index)
+                            },
+                            backdrop = barsBackdrop,
                             state = railState,
-                            modifier = Modifier.align(Alignment.TopStart),
+                            modifier = Modifier.windowInsetsPadding(
+                                aligned.exclude(WindowInsets(bottom = GlassNavigationRailDefaults.Margin)),
+                            ),
+                            defaultWindowInsetsPadding = false,
                             expandContentDescription = expandRailLabel,
                             collapseContentDescription = collapseRailLabel,
                         )
@@ -467,11 +525,47 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     }
 }
 
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
 @Composable
-private fun UpdateReportDialog(report: UpdateReport?, dismiss: () -> Unit) {
+private fun AppHostSystemChrome() {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findHostActivity() }
+    val colors = MiuixTheme.colorScheme
+    val lightSurface = colors.surface.luminance() >= 0.5f
+    SideEffect {
+        val window = activity?.window ?: return@SideEffect
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = lightSurface
+        controller.isAppearanceLightNavigationBars = lightSurface
+    }
+    LaunchedEffect(activity, colors.surface) {
+        val act = activity ?: return@LaunchedEffect
+        val color = colors.surface.toArgb()
+        @Suppress("DEPRECATION")
+        val description = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            ActivityManager.TaskDescription.Builder()
+                .setPrimaryColor(color)
+                .setBackgroundColor(color)
+                .setStatusBarColor(color)
+                .setNavigationBarColor(color)
+                .build()
+        } else {
+            ActivityManager.TaskDescription(null, 0, color)
+        }
+        act.setTaskDescription(description)
+    }
+}
+
+@Composable
+private fun UpdateReportDialog(report: UpdateReport?, dismiss: () -> Unit, blurActive: Boolean) {
     GlassDialog(
         show = report != null,
-        backdrop = LocalPageBackdrop.current,
+        backdrop = LocalPageBackdrop.current.takeIf { blurActive },
         title = stringResource(R.string.update_failures),
         summary = report?.let { stringResource(R.string.batch_result, it.installed, it.failures.size) }.orEmpty(),
         onDismissRequest = dismiss,
@@ -484,6 +578,7 @@ private fun UpdateReportDialog(report: UpdateReport?, dismiss: () -> Unit) {
         GlassDialogTextButton(
             text = stringResource(R.string.batch_done),
             onClick = dismiss,
+            enabled = report != null,
             modifier = Modifier.fillMaxWidth(),
         )
     }

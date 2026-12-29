@@ -43,6 +43,9 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.ObtainNext">
+        <meta-data
+            android:name="android.vivo_nightmode_support"
+            android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

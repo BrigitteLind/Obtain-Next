@@ -145,7 +145,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
     implementation("androidx.work:work-runtime:2.10.5")
 
-    val miuix = "0.9.5-rc06"
+    val miuix = "0.9.5-rc07"
     implementation("top.yukonga.miuix.kmp:miuix-ui:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-preference:$miuix")
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:$miuix")

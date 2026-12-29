@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import dev.bikram.obtainnext.R
 import dev.bikram.obtainnext.data.Settings
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeColorSpec
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -40,7 +41,10 @@ fun ObtainXTheme(settings: Settings, content: @Composable () -> Unit) {
             colorSpec = ThemeColorSpec.Spec2025,
         )
     }
-    CompositionLocalProvider(LocalAppDarkMode provides isDark) {
+    CompositionLocalProvider(
+        LocalAppDarkMode provides isDark,
+        LocalSquircleEnabled provides settings.smoothCorners,
+    ) {
         MiuixTheme(controller = controller, content = content)
     }
 }

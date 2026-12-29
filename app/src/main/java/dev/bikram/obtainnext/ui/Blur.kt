@@ -4,9 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -20,7 +18,7 @@ val LocalTopBarBlur = staticCompositionLocalOf { true }
 /** Backdrop of the current top bar, sampled by [AdaptiveTopAppBar]. */
 val LocalTopAppBarBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
-/** Backdrop of the current page, sampled by glass dialogs, dropdowns and sheets. */
+/** Backdrop of the whole screen (including bars and rail), sampled by glass dialogs, dropdowns and sheets. */
 val LocalPageBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 
 /** Returns a backdrop only when blur is enabled and runtime shaders are available. */
@@ -28,31 +26,6 @@ val LocalPageBackdrop = staticCompositionLocalOf<LayerBackdrop?> { null }
 fun rememberBlurBackdrop(enabled: Boolean = LocalBlurEnabled.current): LayerBackdrop? {
     if (!enabled || !isRuntimeShaderSupported()) return null
     return rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
-}
-
-/**
- * Provides [LocalPageBackdrop] for the whole page so overlays (dialogs, dropdowns, search)
- * sample page content instead of sampling themselves. Nested calls reuse the outer backdrop.
- */
-@Composable
-fun PageBackdropBox(
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    if (LocalPageBackdrop.current != null) {
-        Box(modifier = modifier) { content() }
-        return
-    }
-    val pageBackdrop = rememberBlurBackdrop()
-    CompositionLocalProvider(LocalPageBackdrop provides pageBackdrop) {
-        Box(
-            modifier = modifier.then(
-                if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier,
-            ),
-        ) {
-            content()
-        }
-    }
 }
 
 /**
@@ -69,3 +42,12 @@ fun BlurredBar(
         Box { content() }
     }
 }
+
+
+/** Lets the outer navigation bars dismiss an in-page search before handling their own actions. */
+internal class SearchBridge {
+    var expanded: Boolean = false
+    var closeActive: (() -> Unit)? = null
+}
+
+internal val LocalSearchBridge = androidx.compose.runtime.staticCompositionLocalOf<SearchBridge?> { null }

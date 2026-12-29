@@ -8,6 +8,9 @@
     <string name="appearance_badge">显示更新角标</string>
     <string name="appearance_badge_summary">在「应用」导航图标上显示可更新应用的数量</string>
     <string name="appearance_effects">玻璃效果</string>
+    <string name="appearance_smooth_corners">平滑圆角</string>
+    <string name="appearance_smooth_corners_summary">在卡片和控件上使用连续平滑曲线圆角</string>
+    <string name="appearance_smooth_corners_unsupported">当前设备不支持平滑圆角（需要 Android 13 及以上系统）</string>
     <string name="appearance_blur_unsupported">当前设备不支持玻璃模糊效果</string>
     <string name="appearance_blur_required">开启玻璃模糊效果后可用</string>
     <string name="appearance_top_bar_blur">顶栏渐进模糊</string>

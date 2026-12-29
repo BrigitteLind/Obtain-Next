@@ -126,6 +126,7 @@ fun AddAppContent(
                 .scrollEndHaptic()
                 .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
+            overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = bottomPadding + 28.dp,
@@ -561,6 +562,7 @@ fun AddAppContent(
     ) {
         Column(Modifier.fillMaxWidth()) {
             GlassTextField(
+                readOnly = !showInstalledPicker,
                 state = pickerQueryState,
                 label = stringResource(R.string.batch_add_hint),
                 useLabelAsPlaceholder = true,
@@ -650,11 +652,13 @@ fun AddAppContent(
             ) {
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_cancel),
+                    enabled = showInstalledPicker,
                     onClick = { showInstalledPicker = false },
                     modifier = Modifier.weight(1f),
                 )
                 GlassDialogTextButton(
                     text = stringResource(R.string.bulk_picker_action),
+                    enabled = showInstalledPicker,
                     onClick = {
                         val chosen = pickerSelection.toList()
                         showInstalledPicker = false

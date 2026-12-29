@@ -222,6 +222,7 @@ class AppStore private constructor(context: Context) {
             put("thirdPartyInstallerPackage", s.thirdPartyInstallerPackage ?: JSONObject.NULL)
             put("backgroundChecks", s.backgroundChecks)
             put("blurEnabled", s.blurEnabled)
+            put("smoothCorners", s.smoothCorners)
             put("language", AppStrings.normalizeLanguage(s.language))
             put("wideScreenBottomBar", s.wideScreenBottomBar)
             put("showUpdateBadge", s.showUpdateBadge)
@@ -258,6 +259,7 @@ class AppStore private constructor(context: Context) {
                 thirdPartyInstallerPackage = cleanTextOrNull(o.strOrNull("thirdPartyInstallerPackage")),
                 backgroundChecks = o.optBoolean("backgroundChecks", false),
                 blurEnabled = o.optBoolean("blurEnabled", true),
+                smoothCorners = o.optBoolean("smoothCorners", true),
                 language = AppStrings.normalizeLanguage(o.optString("language", "system")),
                 wideScreenBottomBar = o.optBoolean("wideScreenBottomBar", false),
                 showUpdateBadge = o.optBoolean("showUpdateBadge", true),

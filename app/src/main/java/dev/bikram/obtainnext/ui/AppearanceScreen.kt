@@ -150,6 +150,17 @@ fun AppearanceContent(
                             onCheckedChange = { enabled -> vm.updateSettings { it.copy(topBarBlur = enabled) } },
                         )
                     },
+                    CardItem("smoothCorners") {
+                        SwitchPreference(
+                            title = stringResource(R.string.appearance_smooth_corners),
+                            summary = stringResource(
+                                if (shaderSupported) R.string.appearance_smooth_corners_summary else R.string.appearance_smooth_corners_unsupported,
+                            ),
+                            checked = settings.smoothCorners && shaderSupported,
+                            enabled = shaderSupported,
+                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(smoothCorners = enabled) } },
+                        )
+                    },
                     CardItem("matchAppIconColors") {
                         SwitchPreference(
                             title = stringResource(R.string.pref_match_app_icon_colors),

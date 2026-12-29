@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,20 +27,28 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -65,11 +74,14 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassNavigationRailDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
 import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
 import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -111,7 +123,51 @@ fun AppListContent(
     val colors = MiuixTheme.colorScheme
 
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    val blurActive = LocalBlurEnabled.current
     val barAlpha = rememberGlassSearchBarAlpha(searchExpanded)
+    val queryState = remember { TextFieldState() }
+    var searchRecent by rememberSaveable { mutableStateOf("") }
+    var searchExit by remember { mutableStateOf<SearchExit?>(null) }
+    val searchTriggerFocus = remember { FocusRequester() }
+    val searchListState = rememberLazyListState()
+    var searchBouncePx by remember { mutableFloatStateOf(0f) }
+    val searchBridge = LocalSearchBridge.current
+    var pendingFocusRestore by remember { mutableStateOf(false) }
+
+    fun requestSearchClose(resultId: String? = null) {
+        if (!searchExpanded) return
+        val query = queryState.text.toString()
+        if (query.isNotBlank()) searchRecent = query
+        searchExit = SearchExit(query)
+        searchExpanded = false
+        if (resultId == null) pendingFocusRestore = true
+    }
+
+    LaunchedEffect(pendingFocusRestore) {
+        if (pendingFocusRestore) {
+            pendingFocusRestore = false
+            if (!searchExpanded) {
+                searchTriggerFocus.requestFocus()
+            }
+        }
+    }
+
+    LaunchedEffect(searchExpanded) {
+        if (searchExpanded) searchExit = null
+    }
+
+    androidx.compose.runtime.SideEffect {
+        if (searchBridge != null) {
+            searchBridge.expanded = searchExpanded
+            searchBridge.closeActive = { requestSearchClose(null) }
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(searchBridge) {
+        onDispose {
+            searchBridge?.expanded = false
+            searchBridge?.closeActive = null
+        }
+    }
 
     val subtitle = when {
         states.isEmpty() -> stringResource(R.string.apps_subtitle_empty)
@@ -128,12 +184,15 @@ fun AppListContent(
         }
     }
 
-    BackHandler(enabled = searchExpanded) { searchExpanded = false }
+    BackHandler(enabled = searchExpanded) { requestSearchClose(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        PageBackdropBox(modifier = Modifier.fillMaxSize()) {
-            Scaffold(
-                modifier = Modifier.fillMaxSize(),
+        Scaffold(
+            modifier = Modifier
+                .fillMaxSize()
+                .focusProperties { onEnter = { if (searchExpanded) cancelFocusChange() } }
+                .focusGroup()
+                .then(if (searchExpanded) Modifier.clearAndSetSemantics { } else Modifier),
                 containerColor = androidx.compose.ui.graphics.Color.Transparent,
                 topBar = {
                     BlurredBar(backdrop = backdrop) {
@@ -276,30 +335,50 @@ fun AppListContent(
                 }
             }
 
-            GlassSearchOverlay(
-                expanded = searchExpanded,
-                onDismissRequest = { searchExpanded = false },
-                scrollMaterialThreshold = Dp.Unspecified,
-                modifier = Modifier.fillMaxSize(),
-                horizontalInsetsModifier = Modifier.horizontalCutoutPadding(),
-                searchTopPadding = searchTopPadding,
-                label = searchLabel,
-                blurEnabled = LocalBlurEnabled.current,
-                searchIcon = AppSymbols.Search,
-                closeIcon = AppSymbols.Close1,
-            ) { query ->
-                SearchResults(
-                    states = states,
-                    healthReports = healthReports,
-                    query = query,
-                    topPadding = statusBarTop + searchTopPadding() + 84.dp,
-                    bottomPadding = bottomPadding,
-                    onOpen = { id ->
-                        searchExpanded = false
-                        onOpenDetail(id)
-                    },
-                )
-            }
+        GlassSearchOverlay(
+            expanded = searchExpanded,
+            onDismissRequest = { requestSearchClose(null) },
+            queryState = queryState,
+            modifier = Modifier.fillMaxSize(),
+            horizontalInsetsModifier = Modifier.horizontalCutoutPadding(),
+            topInsets = WindowInsets.statusBars,
+            searchTopPadding = searchTopPadding,
+            label = searchLabel,
+            blurEnabled = blurActive,
+            scrollOffset = {
+                if (searchListState.layoutInfo.totalItemsCount == 0) {
+                    0f
+                } else if (searchListState.firstVisibleItemIndex == 0) {
+                    searchListState.firstVisibleItemScrollOffset.toFloat() - searchBouncePx
+                } else {
+                    searchListState.firstVisibleItemScrollOffset.toFloat()
+                }
+            },
+            searchIcon = AppSymbols.Search,
+            closeIcon = AppSymbols.Close1,
+        ) { query ->
+            val exit = searchExit
+            SearchResults(
+                states = states,
+                healthReports = healthReports,
+                query = exit?.query ?: query,
+                topPadding = statusBarTop + searchTopPadding() + GlassSearchOverlayDefaults.BarHeight + GlassSearchOverlayDefaults.VerticalPadding * 2,
+                bottomPadding = bottomPadding,
+                listState = searchListState,
+                onBounceChanged = { searchBouncePx = it },
+                onRestoreRecent = if (exit == null && query.isBlank() && searchRecent.isNotBlank()) {
+                    {
+                        val recent = searchRecent
+                        queryState.edit { replace(0, length, recent) }
+                    }
+                } else {
+                    null
+                },
+                onOpen = { id ->
+                    requestSearchClose(id)
+                    onOpenDetail(id)
+                },
+            )
         }
     }
 }
@@ -434,6 +513,8 @@ private fun HealthEmptyState(onShowAll: () -> Unit) {
     }
 }
 
+private class SearchExit(val query: String)
+
 @Composable
 private fun SearchResults(
     states: List<AppUiState>,
@@ -441,6 +522,9 @@ private fun SearchResults(
     query: String,
     topPadding: Dp,
     bottomPadding: Dp,
+    listState: LazyListState,
+    onBounceChanged: (Float) -> Unit,
+    onRestoreRecent: (() -> Unit)?,
     onOpen: (String) -> Unit,
 ) {
     val trimmed = query.trim()
@@ -456,7 +540,6 @@ private fun SearchResults(
             }
         }
     }
-    val listState = rememberLazyListState()
     LaunchedEffect(trimmed) { listState.scrollToItem(0) }
     if (results.isEmpty()) {
         Box(
@@ -477,12 +560,29 @@ private fun SearchResults(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
-            .horizontalCutoutPadding(),
+            .overScrollVertical(onOffsetChanged = { onBounceChanged(it) })
+            .horizontalCutoutPadding()
+            .sidebarStartInset(),
+        overscrollEffect = null,
         contentPadding = PaddingValues(
             top = topPadding,
             bottom = bottomPadding + 24.dp,
         ),
     ) {
+        if (onRestoreRecent != null) {
+            item(key = "restore_recent_search") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                ) {
+                    TextButton(
+                        text = stringResource(R.string.search_restore_last),
+                        onClick = onRestoreRecent,
+                    )
+                }
+            }
+        }
         items(results, key = { it.app.id }) { state ->
             Card(
                 modifier = Modifier

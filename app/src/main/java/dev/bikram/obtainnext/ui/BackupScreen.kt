@@ -159,6 +159,7 @@ fun BackupContent(
                 .scrollEndHaptic()
                 .overScrollVertical(scrollBehavior)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
+            overscrollEffect = null,
             contentPadding = PaddingValues(
                 top = innerPadding.calculateTopPadding() + 8.dp,
                 bottom = bottomPadding + 28.dp,
@@ -336,6 +337,10 @@ fun BackupContent(
     }
 
     val preview = pendingPreview
+    val cachedPreview = remember { mutableStateOf(preview) }
+    androidx.compose.runtime.SideEffect {
+        if (preview != null) cachedPreview.value = preview
+    }
     GlassDialog(
         show = preview != null,
         backdrop = LocalPageBackdrop.current,
@@ -343,7 +348,8 @@ fun BackupContent(
         summary = stringResource(R.string.import_select_summary),
         onDismissRequest = { pendingPreview = null },
     ) {
-        if (preview != null) {
+        val shownPreview = preview ?: cachedPreview.value
+        if (shownPreview != null) {
             Column(Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -352,16 +358,18 @@ fun BackupContent(
                 ) {
                     TextButton(
                         text = stringResource(R.string.import_select_all),
-                        onClick = { selectedIds = preview.apps.mapTo(HashSet()) { it.id } },
+                        enabled = preview != null,
+                        onClick = { selectedIds = shownPreview.apps.mapTo(HashSet()) { it.id } },
                         textStyle = MiuixTheme.textStyles.body2,
                     )
                     TextButton(
                         text = stringResource(R.string.import_select_none),
+                        enabled = preview != null,
                         onClick = { selectedIds = emptySet() },
                         textStyle = MiuixTheme.textStyles.body2,
                     )
                     Text(
-                        text = stringResource(R.string.import_selected_count, selectedIds.size, preview.apps.size),
+                        text = stringResource(R.string.import_selected_count, selectedIds.size, shownPreview.apps.size),
                         style = MiuixTheme.textStyles.footnote2,
                         color = colors.onSurfaceVariantSummary,
                         modifier = Modifier.weight(1f),
@@ -370,14 +378,14 @@ fun BackupContent(
                     )
                 }
                 AnimatedVisibility(
-                    visible = preview.duplicates.isNotEmpty(),
+                    visible = shownPreview.duplicates.isNotEmpty(),
                     enter = GlassMotion.expandEnter,
                     exit = GlassMotion.expandExit,
                 ) {
                     Column {
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.import_duplicates_skipped, preview.duplicates.size),
+                            text = stringResource(R.string.import_duplicates_skipped, shownPreview.duplicates.size),
                             style = MiuixTheme.textStyles.footnote2,
                             color = colors.onSurfaceVariantSummary,
                         )
@@ -407,7 +415,7 @@ fun BackupContent(
                         .fillMaxHeight(0.45f)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    preview.apps.forEach { app ->
+                    shownPreview.apps.forEach { app ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -439,20 +447,23 @@ fun BackupContent(
                 ) {
                     GlassDialogTextButton(
                         text = stringResource(R.string.common_cancel),
+                        enabled = preview != null,
                         onClick = { pendingPreview = null },
                         modifier = Modifier.weight(1f),
                     )
                     GlassDialogTextButton(
                         text = stringResource(R.string.import_action_selected),
+                        enabled = preview != null,
                         onClick = {
-                            val chosen = preview.apps.filter { it.id in selectedIds }
+                            val current = preview ?: return@GlassDialogTextButton
+                            val chosen = current.apps.filter { it.id in selectedIds }
                             if (chosen.isEmpty()) {
                                 vm.showMessage(context.getString(R.string.import_msg_nothing_selected))
                             } else {
                                 vm.importSelectedBackup(
                                     chosen,
-                                    if (importSettings) preview.settings else null,
-                                    preview.customIcons,
+                                    if (importSettings) current.settings else null,
+                                    current.customIcons,
                                 ) { count ->
                                     vm.showMessage(context.getString(R.string.msg_imported, count))
                                 }
@@ -481,11 +492,13 @@ fun BackupContent(
         ) {
             GlassDialogTextButton(
                 text = stringResource(R.string.common_cancel),
+                enabled = restoreInput != null,
                 onClick = { restoreInput = null },
                 modifier = Modifier.weight(1f),
             )
             GlassDialogTextButton(
                 text = stringResource(R.string.restore_action),
+                enabled = restoreInput != null,
                 onClick = {
                     val input = pendingRestore
                     restoreInput = null

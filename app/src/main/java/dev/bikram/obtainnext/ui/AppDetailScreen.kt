@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -63,6 +64,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -128,6 +130,7 @@ private fun AppDetailContentBody(
     val backdrop = rememberBlurBackdrop()
     val blurActive = backdrop != null
     var showEdit by remember { mutableStateOf(false) }
+    var editSession by remember { mutableStateOf(0) }
     var showDelete by remember { mutableStateOf(false) }
     var showSignature by remember { mutableStateOf(false) }
     val healthReports by vm.healthReports.collectAsState()
@@ -214,6 +217,7 @@ private fun AppDetailContentBody(
                     .scrollEndHaptic()
                     .overScrollVertical(scrollBehavior)
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
+                overscrollEffect = null,
                 contentPadding = PaddingValues(
                     top = innerPadding.calculateTopPadding() + 8.dp,
                     bottom = bottomPadding + 28.dp,
@@ -795,7 +799,7 @@ private fun AppDetailContentBody(
                                     app.versionRegex ?: stringResource(R.string.none),
                                     app.apkFilterRegex ?: stringResource(R.string.none),
                                 ),
-                                onClick = { showEdit = true },
+                                onClick = { editSession += 1; showEdit = true },
                             )
                         },
                         CardItem("skip") {
@@ -898,11 +902,13 @@ private fun AppDetailContentBody(
                 ) {
                     GlassDialogTextButton(
                         text = stringResource(R.string.common_cancel),
+                        enabled = showSignature,
                         onClick = { showSignature = false },
                         modifier = Modifier.weight(1f),
                     )
                     GlassDialogTextButton(
                         text = stringResource(R.string.common_remove),
+                        enabled = showSignature,
                         onClick = {
                             vm.setAllowedSigningCertHashes(app.id, null)
                             showSignature = false
@@ -921,7 +927,8 @@ private fun AppDetailContentBody(
         ) {
             EditOptionsDialog(
                 app = app,
-                resetKey = showEdit,
+                resetKey = editSession,
+                active = showEdit,
                 globalMinAgeDays = settings.minUpdateAgeDays,
                 onDismiss = { showEdit = false },
                 onSave = { name, versionRegex, apkFilterRegex, includePrereleases, versionSource,
@@ -959,11 +966,13 @@ private fun AppDetailContentBody(
             ) {
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_cancel),
+                    enabled = showDelete,
                     onClick = { showDelete = false },
                     modifier = Modifier.weight(1f),
                 )
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_remove),
+                    enabled = showDelete,
                     onClick = {
                         showDelete = false
                         vm.deleteApp(app.id)
@@ -980,6 +989,7 @@ private fun AppDetailContentBody(
 private fun EditOptionsDialog(
     app: TrackedApp,
     resetKey: Any?,
+    active: Boolean,
     globalMinAgeDays: Int,
     onDismiss: () -> Unit,
     onSave: (
@@ -1025,9 +1035,16 @@ private fun EditOptionsDialog(
             stringResource(R.string.version_match_off),
         )
 
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 480.dp)
+                .overScrollVertical()
+                .verticalScroll(rememberScrollState(), overscrollEffect = null),
+        ) {
             GlassTextField(
                 state = nameState,
+                readOnly = !active,
                 label = stringResource(R.string.field_display_name),
                 modifier = Modifier.fillMaxWidth(),
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -1035,6 +1052,7 @@ private fun EditOptionsDialog(
             Spacer(Modifier.height(10.dp))
             GlassTextField(
                 state = versionState,
+                readOnly = !active,
                 label = stringResource(R.string.field_version_regex),
                 modifier = Modifier.fillMaxWidth(),
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -1042,6 +1060,7 @@ private fun EditOptionsDialog(
             Spacer(Modifier.height(10.dp))
             GlassTextField(
                 state = apkFilterState,
+                readOnly = !active,
                 label = stringResource(R.string.field_apk_filter),
                 modifier = Modifier.fillMaxWidth(),
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -1073,6 +1092,7 @@ private fun EditOptionsDialog(
             Spacer(Modifier.height(10.dp))
             GlassTextField(
                 state = minAgeState,
+                readOnly = !active,
                 label = stringResource(R.string.age_option_title),
                 modifier = Modifier.fillMaxWidth(),
                 lineLimits = TextFieldLineLimits.SingleLine,
@@ -1115,10 +1135,12 @@ private fun EditOptionsDialog(
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_cancel),
                     onClick = onDismiss,
+                    enabled = active,
                     modifier = Modifier.weight(1f),
                 )
                 GlassDialogTextButton(
                     text = stringResource(R.string.common_save),
+                    enabled = active,
                     onClick = {
                         onSave(
                             nameState.text.toString(),
