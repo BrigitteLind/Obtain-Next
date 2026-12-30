@@ -6,10 +6,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.AppSettings
 import top.yukonga.miuix.kmp.icon.symbol.Backup
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Filter
@@ -19,6 +18,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.SettingsFill
 import top.yukonga.miuix.kmp.icon.symbol.Update
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
@@ -27,7 +27,7 @@ object AppSymbols {
     val Add by lazy { MiuixIcons.Symbol.Add.toImageVector(defaultSize = 28.dp) }
     val Backup by lazy { MiuixIcons.Symbol.Backup.toImageVector(defaultSize = 28.dp) }
     val ChevronBackward by lazy { MiuixIcons.Symbol.ChevronBackward.toImageVector(defaultSize = 28.dp) }
-    val Close1 by lazy { MiuixIcons.Symbol.Close1.toImageVector(defaultSize = 28.dp) }
+    val Close1 by lazy { MiuixIcons.Symbol.Close.toImageVector(defaultSize = 28.dp) }
     val Delete by lazy { MiuixIcons.Symbol.Delete.toImageVector(defaultSize = 28.dp) }
     val Download by lazy { MiuixIcons.Symbol.Download.toImageVector(defaultSize = 28.dp) }
     val Filter by lazy { MiuixIcons.Symbol.Filter.toImageVector(defaultSize = 28.dp) }
@@ -37,7 +37,7 @@ object AppSymbols {
     val Pin by lazy { MiuixIcons.Symbol.Pin.toImageVector(defaultSize = 28.dp) }
     val Refresh by lazy { MiuixIcons.Symbol.Refresh.toImageVector(defaultSize = 28.dp) }
     val Search by lazy { MiuixIcons.Symbol.Search.toImageVector(defaultSize = 28.dp) }
-    val Settings by lazy { MiuixIcons.Symbol.AppSettings.toImageVector(defaultSize = 28.dp) }
+    val Settings by lazy { MiuixIcons.Symbol.SettingsFill.toImageVector(defaultSize = 28.dp) }
     val Update by lazy { MiuixIcons.Symbol.Update.toImageVector(defaultSize = 28.dp) }
 }
 

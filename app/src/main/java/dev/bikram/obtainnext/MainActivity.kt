@@ -448,7 +448,16 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                                 vm = vm,
                                                 defaultIncludePrereleases = settings.includePrereleasesDefault,
                                                 bottomPadding = pageBottomPadding,
-                                                onAdded = { tab = 0 },
+                                                onAdded = { addedAppId ->
+                                                    appearanceOpen = false
+                                                    if (addedAppId != null) {
+                                                        detailId = addedAppId
+                                                        detailClosedByUser = false
+                                                    } else if (!split && detailId != null) {
+                                                        closeDetail()
+                                                    }
+                                                    tab = 0
+                                                },
                                             )
 
                                             2 -> BackupContent(

@@ -65,7 +65,7 @@ fun AddAppContent(
     vm: ObtainXViewModel,
     defaultIncludePrereleases: Boolean,
     bottomPadding: Dp,
-    onAdded: () -> Unit,
+    onAdded: (addedAppId: String?) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
@@ -327,6 +327,7 @@ fun AddAppContent(
                             if (loading) return@Button
                             loading = true
                             error = null
+                            var addedAppId: String? = null
                             vm.addApp(
                                 rawUrl = urlState.text.toString(),
                                 includePrereleases = includePrereleases,
@@ -346,11 +347,12 @@ fun AddAppContent(
                                         fallbackToOlderReleases = true
                                         showAdvanced = false
                                         error = null
-                                        onAdded()
+                                        onAdded(addedAppId)
                                     } else {
                                         error = msg
                                     }
                                 },
+                                onAddedId = { addedAppId = it },
                                 trackOnly = trackOnly,
                                 onDemandOnly = onDemandOnly,
                                 apkFilterInvert = apkFilterInvert,
@@ -421,7 +423,7 @@ fun AddAppContent(
                                 batchResult = context.getString(R.string.batch_add_result, added, failures.size)
                                 batchFailures = failures
                                 if (added > 0) batchState.clearText()
-                                if (added > 0) onAdded()
+                                if (added > 0) onAdded(null)
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
@@ -668,7 +670,7 @@ fun AddAppContent(
                             vm.bulkAddPackages(chosen) { added, failures ->
                                 batchResult = context.getString(R.string.batch_add_result, added, failures.size)
                                 batchFailures = failures
-                                if (added > 0) onAdded()
+                                if (added > 0) onAdded(null)
                             }
                         }
                     },

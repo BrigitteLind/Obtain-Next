@@ -72,7 +72,7 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ExpandLess
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -1221,5 +1221,5 @@ private fun reasonText(reason: HealthReason, health: UpdateHealthReport): String
 
 private enum class DetailActionMode { Downloading, Queued, Installing, Actions }
 
-private val ExpandMoreIcon by lazy { MiuixIcons.Symbol.ExpandMore1.toImageVector(defaultSize = 20.dp) }
+private val ExpandMoreIcon by lazy { MiuixIcons.Symbol.ExpandMore.toImageVector(defaultSize = 20.dp) }
 private val ExpandLessIcon by lazy { MiuixIcons.Symbol.ExpandLess.toImageVector(defaultSize = 20.dp) }

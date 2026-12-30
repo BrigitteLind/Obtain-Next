@@ -463,6 +463,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
         versionRegex: String,
         apkFilterRegex: String,
         onResult: (Boolean, String?) -> Unit,
+        onAddedId: ((String) -> Unit)? = null,
         trackOnly: Boolean = false,
         onDemandOnly: Boolean = false,
         apkFilterInvert: Boolean = false,
@@ -507,6 +508,7 @@ class ObtainXViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 refreshInstalledVersions()
                 _messages.tryEmit(AppStrings.get(R.string.msg_added, app.name, app.latestVersion.orEmpty()).trim())
+                onAddedId?.invoke(app.id)
                 onResult(true, null)
             } catch (e: Exception) {
                 onResult(false, e.message ?: AppStrings.get(R.string.msg_could_not_resolve))

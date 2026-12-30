@@ -24,7 +24,7 @@
 | --- | --- | --- | --- |
 | 中文翻译 + 界面语言切换 | 全部硬编码文案迁入 `strings.xml`（英文默认 + `values-zh-rCN` 简体中文，各 270 键、键集合一致）；`Settings.language`（`system` / `zh-CN` / `en`）持久化；Composable 用 `LocalizedApp` 替换 `LocalResources` / `LocalConfiguration`，非 Composable 用 `AppStrings.get()` 按当前语言取串 | `data/AppStrings.kt`、`ui/Localization.kt`、`res/values/strings.xml`、`res/values-zh-rCN/strings.xml`、`data/Models.kt`、`data/AppStore.kt`、`ObtainXViewModel.kt`、`data/Sources.kt`、`data/Installer.kt`、全部 `ui/*.kt` | `[已确认]` `[已验证]`（中/英切换，各页面中文渲染） |
 | Root 静默安装 | `RootCommand` 纯函数生成 `su -c 'pm install -r -d <apk>'` / `pm uninstall <pkg>` 并解析输出；`RootInstaller` 用 `ProcessBuilder("su","-c",cmd)` 执行并带超时；`Settings.rootInstall` 开关（本版新用户默认关）；设置页展示 root 检测状态并可重新检测；安装/卸载优先 root，`Unavailable` 回退系统安装器/系统卸载，命令明确失败则报错 | `data/RootInstaller.kt`、`ObtainXViewModel.kt`、`ui/SettingsScreen.kt`、`res/values*/strings.xml`、`app/src/test/.../RootInstallerTest.kt` | `[已确认]`；命令解析/转义 JVM 单测 `[已验证]`；真机 root 执行 `[未验证]`（模拟器无 `su`） |
-| Mishka 风格 Glass UI | 引入 `miuix-blur`、`miuix-glass`（0.9.5-rc07）；根宿主 `page`/`bars` 双层 `layerBackdrop` 采样 + 每页 `BlurredBar` / `AdaptiveTopAppBar`（`GlassTopAppBar` 折叠大标题、渐进模糊、圆形玻璃按钮）；窄屏 `GlassNavigationBar`（底部浮动，含更新数角标），≥600dp 宽屏 `GlassNavigationRail`（可展开/收起，`LocalTopBarStartInset` 为侧栏让位）；`GlassDialog`（编辑/删除确认）+ `GlassTextField` + `GlassDropdownPreference` + `GlassSegmentedTabRow` + `GlassSearchOverlay`；`CardSegment` / `groupedCardItems` 分组 squircle 卡片；`AppSymbols` 符号图标；`Settings.blurEnabled` 总开关 | `ui/Blur.kt`、`ui/WindowUtils.kt`、`ui/AdaptiveTopAppBar.kt`、`ui/GroupedCards.kt`、`ui/GlassDialogTextButton.kt`、`ui/AppSymbols.kt`、`MainActivity.kt`、`ui/{AppList,AppDetail,AddApp,Backup,Settings}Screen.kt`、`ui/Theme.kt`、`ui/Components.kt` | `[已确认]` `[已验证]`（见 §0.6） |
+| Mishka 风格 Glass UI | 引入 `miuix-blur`、`miuix-glass`（0.9.5-rc08）；根宿主 `page`/`bars` 双层 `layerBackdrop` 采样 + 每页 `BlurredBar` / `AdaptiveTopAppBar`（`GlassTopAppBar` 折叠大标题、渐进模糊、圆形玻璃按钮）；窄屏 `GlassNavigationBar`（底部浮动，含更新数角标），≥600dp 宽屏 `GlassNavigationRail`（可展开/收起，`LocalTopBarStartInset` 为侧栏让位）；`GlassDialog`（编辑/删除确认）+ `GlassTextField` + `GlassDropdownPreference` + `GlassSegmentedTabRow` + `GlassSearchOverlay`；`CardSegment` / `groupedCardItems` 分组 squircle 卡片；`AppSymbols` 符号图标；`Settings.blurEnabled` 总开关 | `ui/Blur.kt`、`ui/WindowUtils.kt`、`ui/AdaptiveTopAppBar.kt`、`ui/GroupedCards.kt`、`ui/GlassDialogTextButton.kt`、`ui/AppSymbols.kt`、`MainActivity.kt`、`ui/{AppList,AppDetail,AddApp,Backup,Settings}Screen.kt`、`ui/Theme.kt`、`ui/Components.kt` | `[已确认]` `[已验证]`（见 §0.6） |
 
 ### 0.2 本地化（i18n）
 
@@ -815,11 +815,11 @@ ObtainXViewModel.onInstallEvent
 | `androidx.core:core-ktx` | 1.18.0 | `Drawable.toBitmap`（图标转换） |
 | `androidx.lifecycle:lifecycle-runtime-compose` | 2.10.0 | 生命周期相关 Compose 集成（当前代码仅使用 `collectAsState`，此依赖为后续 `collectAsStateWithLifecycle` 预留） |
 | `androidx.lifecycle:lifecycle-viewmodel-compose` | 2.10.0 | ViewModel/`viewModelScope` 相关 |
-| `top.yukonga.miuix.kmp:miuix-ui` | 0.9.5-rc07 | 核心 miuix 组件与主题（`MiuixTheme`、`ThemeController`、`Scaffold`、`Card`、`Button`、`Text`、`PullToRefresh`、`OverlayDialog` 等） |
-| `top.yukonga.miuix.kmp:miuix-preference` | 0.9.5-rc07 | `SwitchPreference`、`ArrowPreference`（下拉选择使用 `miuix-glass` 的 `GlassDropdownPreference`） |
-| `top.yukonga.miuix.kmp:miuix-icons-symbol` | 0.9.5-rc07 | 矢量符号图标 `MiuixIcons.Symbol.*` |
-| `top.yukonga.miuix.kmp:miuix-nav` | 0.9.5-rc07 | **当前源码未直接使用**（导航为手写状态切换），可清理 |
-| `top.yukonga.miuix.kmp:miuix-squircle` | 0.9.5-rc07 | **当前源码未直接使用**（`miuix-ui` 自身也传递依赖它），可清理显式声明 |
+| `top.yukonga.miuix.kmp:miuix-ui` | 0.9.5-rc08 | 核心 miuix 组件与主题（`MiuixTheme`、`ThemeController`、`Scaffold`、`Card`、`Button`、`Text`、`PullToRefresh`、`OverlayDialog` 等） |
+| `top.yukonga.miuix.kmp:miuix-preference` | 0.9.5-rc08 | `SwitchPreference`、`ArrowPreference`（下拉选择使用 `miuix-glass` 的 `GlassDropdownPreference`） |
+| `top.yukonga.miuix.kmp:miuix-icons-symbol` | 0.9.5-rc08 | 矢量符号图标 `MiuixIcons.Symbol.*` |
+| `top.yukonga.miuix.kmp:miuix-nav` | 0.9.5-rc08 | **当前源码未直接使用**（导航为手写状态切换），可清理 |
+| `top.yukonga.miuix.kmp:miuix-squircle` | 0.9.5-rc08 | **当前源码未直接使用**（`miuix-ui` 自身也传递依赖它），可清理显式声明 |
 | `com.squareup.okhttp3:okhttp` | 4.12.0 | 全部 HTTP（来源解析、下载、图标） |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | 1.10.2 | `Dispatchers.IO`、`StateFlow/SharedFlow` 等 |
 | `dev.rikka.shizuku:api` | 13.1.5 | Shizuku API（`Shizuku.pingBinder`、`newProcess`、权限回调） |
@@ -858,9 +858,9 @@ $GRADLE :app:testDebugUnitTest  # JVM 单元测试（报告：app/build/reports/
 1. 设置 `ANDROID_HOME` 或自行创建本机 `local.properties`，后者不进入版本控制。
 2. **需安装的 SDK 组件**：`platforms;android-37.2`、`build-tools;37.0.0`、`platform-tools`（模拟器验证另需 `emulator` 与 `system-images;android-36;google_apis;arm64-v8a`）。
 3. **JDK 版本**：AGP 9.5.3 需要 JDK 21 环境运行 Gradle（本机 JDK 17 未用于构建验证）。
-4. **miuix 全模块版本必须统一**：`miuix-ui` 0.9.4 可用，但 `miuix-icons-symbol` 无 0.9.4（仅 0.9.5-rc03+），混用会引发传递依赖版本冲突，因此统一 `0.9.5-rc07`。
+4. **miuix 全模块版本必须统一**：`miuix-ui` 0.9.4 可用，但 `miuix-icons-symbol` 无 0.9.4（仅 0.9.5-rc03+），混用会引发传递依赖版本冲突，因此统一 `0.9.5-rc08`。
 5. **不要引入 `miuix-blur`/`miuix-glass`**：除非把 `minSdk` 提到 33，否则 Manifest 合并失败。
-6. **图标符号可用性**：已发布 `0.9.5-rc07` 的 `miuix-icons-symbol` 与实际图标子集和 miuix 仓库 HEAD 源文件不完全一致——例如 `Android`、`FilePackage`、`CloudDownload`、`MagicWand`、`Sync`、`LightDarkMode` 在该版本 AAR 中不存在（编译期会报 Unresolved reference）。新增图标前先确认是否在依赖产物中；当前代码使用的图标均已编译通过。
+6. **图标符号可用性**：已发布 `0.9.5-rc08` 的 `miuix-icons-symbol` 与实际图标子集和 miuix 仓库 HEAD 源文件不完全一致——例如 `Android`、`FilePackage`、`CloudDownload`、`MagicWand`、`Sync`、`LightDarkMode` 在该版本 AAR 中不存在（编译期会报 Unresolved reference）。新增图标前先确认是否在依赖产物中；当前代码使用的图标均已编译通过。
 7. **下载环境**：本机访问 GitHub 的 release 附件域名与 services.gradle.org 不稳定/失败，JDK 走清华 Adoptium 镜像、Gradle 走腾讯镜像；升级依赖时若下载失败优先换镜像或重试。
 8. **`build.gradle.kts` 中 `Properties()`**：脚本顶部需 `import java.util.Properties`，不能写 `java.util.Properties()`（`java` 在 Gradle Kotlin DSL 中解析为 `JavaPluginExtension`）。
 9. **签名路径**：`storeFile` 必须用 `rootProject.file(...)`，`file(...)` 会相对 `app/` 解析导致找不到 keystore（已修复并验证）。
@@ -1104,7 +1104,7 @@ shasum -a 256 app/build/outputs/apk/release/app-release.apk
 4. 代码体量（v3）：`ObtainXViewModel.kt`（664 行）、`AppDetailScreen.kt`（672 行）、`AppListScreen.kt`（624 行）、`SettingsScreen.kt`（506 行）、`Sources.kt`（462 行）偏大，后续可拆分（如 `BackupCodec`、`SourceFetchers` 按来源分文件、详情页拆子组件）；`AppStore` 内有一个未使用的私有扩展；`AddAppScreen` 直接调用数据层。
 5. 依赖声明有两项未直接使用（`miuix-nav`、`miuix-squircle`）；`lifecycle-runtime-compose` 当前未用到 `collectAsStateWithLifecycle`。
 6. 支持中文和英文，尚无 RTL 专项回归。
-7. `miuix` 依赖为 RC 版本（`0.9.5-rc07`），上游 API 可能变化；并且已发布图标集合与仓库 HEAD 不一致（见 §7.6 第 6 条），升级前需重新核对图标与组件签名。
+7. `miuix` 依赖为 RC 版本（`0.9.5-rc08`），上游 API 可能变化；并且已发布图标集合与仓库 HEAD 不一致（见 §7.6 第 6 条），升级前需重新核对图标与组件签名。
 8. 构建脚本中 release 未开启 R8/资源裁剪、无 baseline profile、无 `dependenciesInfo` 排除（APK 体积 9.4 MB，可优化）；`build.gradle.kts` 中 `buildFeatures.compose = true` 在 AGP 9 + Compose 插件下可能冗余 `[待确认]`。
 
 ### 11.4 建议优先级路线
