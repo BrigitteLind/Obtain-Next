@@ -48,6 +48,24 @@ class VersionCompareTest {
     }
 
     @Test
+    fun semverBuildMetadataDoesNotTriggerFalseUpdate() {
+        // Oolong v1.0.1: APK versionName is "1.0.1+a47b804" while GitHub tag is "v1.0.1".
+        assertEquals(0, VersionCompare.compare("v1.0.1", "1.0.1+a47b804"))
+        assertFalse(VersionCompare.isNewer("v1.0.1", "1.0.1+a47b804"))
+        assertFalse(VersionCompare.isNewer("1.0.1+a47b804", "v1.0.1"))
+        assertTrue(VersionCompare.equivalent("v1.0.1", "1.0.1+a47b804"))
+        // Commit hashes starting with a digit or letters must behave identically.
+        assertFalse(VersionCompare.isNewer("1.0.1", "1.0.1+1234abc"))
+        assertFalse(VersionCompare.isNewer("v1.0.0", "1.0.0+build5"))
+        assertEquals(0, VersionCompare.compare("1.0.0+build5", "1.0.0"))
+        // A genuinely higher base version must still report an update.
+        assertTrue(VersionCompare.isNewer("v1.0.2", "1.0.1+a47b804"))
+        assertTrue(VersionCompare.isNewer("1.0.1", "1.0.0+sha256"))
+        // Pre-release tags remain older than the release even with build metadata.
+        assertTrue(VersionCompare.compare("1.0.1-beta+42", "1.0.1") < 0)
+    }
+
+    @Test
     fun parenthesizedNumericBuildCodeIsMetadataNotAVersionSegment() {
         // Stellar publishes tags like "v1.1(101000)" while the installed versionName is "1.1".
         assertEquals(0, VersionCompare.compare("v1.1(101000)", "1.1"))

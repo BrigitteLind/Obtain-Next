@@ -30,8 +30,12 @@ object VersionCompare {
 
     private fun normalize(v: String): String {
         val trimmed = v.trim().trimStart('v', 'V').trim()
-        val stripped = trimmed.replace(BUILD_CODE_SUFFIX, "").trimEnd()
-        return if (stripped.isNotEmpty()) stripped else trimmed
+        // SemVer build metadata after '+' (e.g. "1.0.1+a47b804", "1.0.0+build5") does not affect
+        // version precedence and must not be tokenized into pre-release segments like "alpha".
+        val withoutBuild = trimmed.substringBefore('+').trimEnd()
+        val base = if (withoutBuild.isNotEmpty()) withoutBuild else trimmed
+        val stripped = base.replace(BUILD_CODE_SUFFIX, "").trimEnd()
+        return if (stripped.isNotEmpty()) stripped else base
     }
 
     private fun tokenize(v: String): List<String> {
@@ -127,8 +131,9 @@ object VersionCompare {
                 if (BigInteger(t) != BigInteger.ZERO) return sign
             } else {
                 val lower = t.lowercase()
-                // Build metadata (+build5, -sha123) makes the version newer; any other
+                // Dotted sha/build suffixes (-sha123) make the version newer; any other
                 // suffix (beta, rc, foss, custom flavor) marks it as a pre-release / variant.
+                // '+' build metadata is already stripped in normalize().
                 if (lower.startsWith("build") || lower.startsWith("commit") || lower.startsWith("sha")) return sign
                 if (isReleaseWord(t)) continue
                 return -sign
