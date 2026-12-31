@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="appearance_summary">Theme mode, language, materials and layout</string>
-    <string name="appearance_interface">Interface</string>
+    <string name="appearance_interface">Interface &amp; effects</string>
     <string name="appearance_navigation">Navigation</string>
     <string name="appearance_bottom_bar">Floating bottom bar on wide screens</string>
     <string name="appearance_bottom_bar_summary">Use the bottom bar instead of the sidebar on tablets and in wide windows</string>

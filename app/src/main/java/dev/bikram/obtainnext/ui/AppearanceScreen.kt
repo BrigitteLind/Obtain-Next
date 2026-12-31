@@ -1,6 +1,7 @@
 package dev.bikram.obtainnext.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,11 +33,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -49,6 +56,8 @@ import dev.bikram.obtainnext.data.PredictiveBackStyle
 import dev.bikram.obtainnext.data.Settings
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.RadioButton
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -57,7 +66,10 @@ import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Composable
@@ -80,13 +92,13 @@ fun AppearanceContent(
         return
     }
 
-    val colors = MiuixTheme.colorScheme
+    val isDark = LocalAppDarkMode.current
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
     val pageBackdrop = LocalPageBackdrop.current
     val languageOptions = appLanguageLabels()
-    val themeOptions = themeModeLabels()
-    val selectedTheme = AppStore.normalizeThemeMode(settings.themeMode).coerceIn(0, themeOptions.lastIndex)
+    val selectedTheme = AppStore.normalizeThemeMode(settings.themeMode)
+    val widePreview = rememberIsWideScreen()
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -111,51 +123,53 @@ fun AppearanceContent(
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
             overscrollEffect = null,
             contentPadding = PaddingValues(
-                top = innerPadding.calculateTopPadding() + 8.dp,
+                top = innerPadding.calculateTopPadding() + 12.dp,
                 bottom = bottomPadding + 28.dp,
             ),
         ) {
-            item(key = "interface_title") { SmallTitle(text = stringResource(R.string.appearance_interface)) }
+            item(key = "themePreview") {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 12.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        ThemeModePreview(
+                            title = stringResource(R.string.theme_light),
+                            dark = false,
+                            wide = widePreview,
+                            isSelected = !isDark,
+                            onClick = { vm.updateSettings { it.copy(themeMode = 1) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ThemeModePreview(
+                            title = stringResource(R.string.theme_dark),
+                            dark = true,
+                            wide = widePreview,
+                            isSelected = isDark,
+                            onClick = { vm.updateSettings { it.copy(themeMode = 2) } },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
             groupedCardItems(
-                keyPrefix = "interface",
+                keyPrefix = "themeMode",
                 items = listOf(
-                    CardItem("theme") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 16.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.setting_theme_title),
-                                style = MiuixTheme.textStyles.title4,
-                                color = colors.onSurface,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.setting_theme_summary),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colors.onSurfaceVariantSummary,
-                            )
-                            Spacer(Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                themeOptions.take(3).forEachIndexed { index, label ->
-                                    ThemeModePreviewCard(
-                                        modeIndex = index,
-                                        label = label,
-                                        selected = selectedTheme == index,
-                                        onClick = {
-                                            if (selectedTheme != index) {
-                                                vm.updateSettings { it.copy(themeMode = index) }
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
+                    CardItem("themeSystem") {
+                        SwitchPreference(
+                            title = stringResource(R.string.theme_system),
+                            checked = selectedTheme == 0,
+                            onCheckedChange = { follow ->
+                                vm.updateSettings {
+                                    it.copy(themeMode = if (follow) 0 else if (isDark) 2 else 1)
                                 }
-                            }
-                        }
+                            },
+                        )
                     },
                     CardItem("language") {
                         GlassDropdownPreference(
@@ -170,6 +184,20 @@ fun AppearanceContent(
                             backdrop = pageBackdrop,
                         )
                     },
+                ),
+            )
+
+            item(key = "interface_title") { SmallTitle(text = stringResource(R.string.appearance_interface)) }
+            groupedCardItems(
+                keyPrefix = "interface",
+                items = listOf(
+                    CardItem("advancedMaterials") {
+                        ArrowPreference(
+                            title = stringResource(R.string.advanced_materials_title),
+                            summary = stringResource(R.string.advanced_materials_summary),
+                            onClick = { showMaterials = true },
+                        )
+                    },
                     CardItem("matchAppIconColors") {
                         SwitchPreference(
                             title = stringResource(R.string.pref_match_app_icon_colors),
@@ -180,6 +208,22 @@ fun AppearanceContent(
                             },
                         )
                     },
+                    CardItem("topBarExpandable") {
+                        SwitchPreference(
+                            title = stringResource(R.string.appearance_expandable),
+                            summary = stringResource(R.string.appearance_expandable_summary),
+                            checked = settings.topBarExpandable,
+                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(topBarExpandable = enabled) } },
+                        )
+                    },
+                    CardItem("cardCompact") {
+                        SwitchPreference(
+                            title = stringResource(R.string.appearance_compact_cards),
+                            summary = stringResource(R.string.appearance_compact_cards_summary),
+                            checked = settings.cardCompact,
+                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(cardCompact = enabled) } },
+                        )
+                    },
                 ),
             )
 
@@ -187,6 +231,39 @@ fun AppearanceContent(
             groupedCardItems(
                 keyPrefix = "navigation",
                 items = buildList {
+                    add(
+                        CardItem("predictiveBack") {
+                            SwitchPreference(
+                                title = stringResource(R.string.appearance_predictive_back),
+                                summary = stringResource(R.string.appearance_predictive_back_summary),
+                                checked = settings.predictiveBackEnabled,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSettings { it.copy(predictiveBackEnabled = enabled) }
+                                },
+                            )
+                        },
+                    )
+                    if (settings.predictiveBackEnabled) {
+                        val currentStyle = PredictiveBackStyle.fromId(settings.predictiveBackStyle)
+                        add(
+                            CardItem("predictiveBackStyle") {
+                                GlassDropdownPreference(
+                                    title = stringResource(R.string.appearance_predictive_back_style),
+                                    summary = stringResource(R.string.appearance_predictive_back_style_summary),
+                                    items = listOf(
+                                        stringResource(R.string.predictive_back_style_miuix),
+                                        stringResource(R.string.predictive_back_style_aosp),
+                                    ),
+                                    selectedIndex = if (currentStyle == PredictiveBackStyle.AOSP) 1 else 0,
+                                    onSelectedIndexChange = { index ->
+                                        val style = if (index == 1) PredictiveBackStyle.AOSP else PredictiveBackStyle.MIUIX
+                                        vm.updateSettings { it.copy(predictiveBackStyle = style.id) }
+                                    },
+                                    backdrop = pageBackdrop,
+                                )
+                            },
+                        )
+                    }
                     add(
                         CardItem("wideScreenBottomBar") {
                             SwitchPreference(
@@ -207,102 +284,7 @@ fun AppearanceContent(
                             )
                         },
                     )
-                    add(
-                        CardItem("predictiveBack") {
-                            SwitchPreference(
-                                title = stringResource(R.string.appearance_predictive_back),
-                                summary = stringResource(R.string.appearance_predictive_back_summary),
-                                checked = settings.predictiveBackEnabled,
-                                onCheckedChange = { enabled ->
-                                    vm.updateSettings { it.copy(predictiveBackEnabled = enabled) }
-                                },
-                            )
-                        },
-                    )
-                    if (settings.predictiveBackEnabled) {
-                        add(
-                            CardItem("predictiveBackStyle") {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.appearance_predictive_back_style),
-                                        style = MiuixTheme.textStyles.title4,
-                                        color = colors.onSurface,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = stringResource(R.string.appearance_predictive_back_style_summary),
-                                        style = MiuixTheme.textStyles.footnote2,
-                                        color = colors.onSurfaceVariantSummary,
-                                    )
-                                    Spacer(Modifier.height(14.dp))
-                                    val currentStyle = PredictiveBackStyle.fromId(settings.predictiveBackStyle)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        listOf(
-                                            PredictiveBackStyle.MIUIX to stringResource(R.string.predictive_back_style_miuix),
-                                            PredictiveBackStyle.AOSP to stringResource(R.string.predictive_back_style_aosp),
-                                        ).forEach { (style, label) ->
-                                            PredictiveBackStylePreviewCard(
-                                                style = style,
-                                                label = label,
-                                                selected = currentStyle == style,
-                                                onClick = {
-                                                    if (currentStyle != style) {
-                                                        vm.updateSettings { it.copy(predictiveBackStyle = style.id) }
-                                                    }
-                                                },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
-                                    }
-                                }
-                            },
-                        )
-                    }
                 },
-            )
-
-            item(key = "materials_title") { SmallTitle(text = stringResource(R.string.appearance_materials)) }
-            groupedCardItems(
-                keyPrefix = "materials",
-                items = listOf(
-                    CardItem("advancedMaterials") {
-                        ArrowPreference(
-                            title = stringResource(R.string.advanced_materials_title),
-                            summary = stringResource(R.string.advanced_materials_summary),
-                            onClick = { showMaterials = true },
-                        )
-                    },
-                ),
-            )
-
-            item(key = "home_title") { SmallTitle(text = stringResource(R.string.appearance_home)) }
-            groupedCardItems(
-                keyPrefix = "home",
-                items = listOf(
-                    CardItem("topBarExpandable") {
-                        SwitchPreference(
-                            title = stringResource(R.string.appearance_expandable),
-                            summary = stringResource(R.string.appearance_expandable_summary),
-                            checked = settings.topBarExpandable,
-                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(topBarExpandable = enabled) } },
-                        )
-                    },
-                    CardItem("cardCompact") {
-                        SwitchPreference(
-                            title = stringResource(R.string.appearance_compact_cards),
-                            summary = stringResource(R.string.appearance_compact_cards_summary),
-                            checked = settings.cardCompact,
-                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(cardCompact = enabled) } },
-                        )
-                    },
-                ),
             )
         }
     }
@@ -402,269 +384,101 @@ private fun AdvancedMaterialsContent(
 }
 
 @Composable
-private fun ThemeModePreviewCard(
-    modeIndex: Int,
-    label: String,
-    selected: Boolean,
+private fun ThemeModePreview(
+    title: String,
+    dark: Boolean,
+    wide: Boolean,
+    isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(if (selected) colors.primary.copy(alpha = 0.08f) else colors.surface)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) colors.primary else colors.dividerLine,
-                shape = shape,
-            )
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Card(
+        modifier = modifier,
+        cornerRadius = 26.dp,
+        insideMargin = PaddingValues(vertical = 6.dp),
+        colors = CardDefaults.defaultColors(color = Color.Transparent),
+        pressFeedbackType = PressFeedbackType.Sink,
+        showIndication = true,
+        onClick = onClick,
     ) {
-        ThemeModePreviewCanvas(modeIndex = modeIndex)
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(selected = selected, onClick = null)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (selected) colors.primary else colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ThemeModePreviewCanvas(modeIndex: Int) {
-    val accent = MiuixTheme.colorScheme.primary
-    val shape = RoundedCornerShape(10.dp)
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(96.dp)
-            .clip(shape)
-            .border(0.5.dp, Color.Black.copy(alpha = 0.08f), shape),
-    ) {
-        val fullWidth = maxWidth
-        if (modeIndex == 0) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clipToBounds(),
-                ) {
-                    ThemeMockup(
-                        dark = false,
-                        accent = accent,
-                        modifier = Modifier
-                            .width(fullWidth)
-                            .fillMaxHeight()
-                            .align(Alignment.TopStart),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clipToBounds(),
-                ) {
-                    ThemeMockup(
-                        dark = true,
-                        accent = accent,
-                        modifier = Modifier
-                            .width(fullWidth)
-                            .fillMaxHeight()
-                            .align(Alignment.TopEnd),
-                    )
-                }
-            }
-        } else {
-            ThemeMockup(
-                dark = modeIndex == 2,
-                accent = accent,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ThemeMockup(dark: Boolean, accent: Color, modifier: Modifier = Modifier) {
-    val bg = if (dark) Color(0xFF121316) else Color(0xFFF1F3F7)
-    val cardBg = if (dark) Color(0xFF282A30) else Color.White
-    val titleColor = if (dark) Color(0xFFF2F3F5) else Color(0xFF24262B)
-    val subColor = if (dark) Color(0xFF626670) else Color(0xFFC3C7D0)
-
-    Column(modifier = modifier.background(bg).padding(8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(26.dp)
-                    .height(6.dp)
-                    .background(titleColor.copy(alpha = 0.85f), RoundedCornerShape(3.dp)),
-            )
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(accent.copy(alpha = 0.9f)),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        repeat(2) { index ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(cardBg, RoundedCornerShape(7.dp))
-                    .padding(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(14.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(accent.copy(alpha = 0.24f)),
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .squircleBorder(
+                    width = 3.dp,
+                    color = if (isSelected) MiuixTheme.colorScheme.primary else Color.Transparent,
+                    cornerRadius = 26.dp,
                 )
-                Spacer(Modifier.width(6.dp))
-                Column {
-                    Box(
-                        modifier = Modifier
-                            .width(if (index == 0) 30.dp else 24.dp)
-                            .height(5.dp)
-                            .background(titleColor.copy(alpha = 0.8f), RoundedCornerShape(2.dp)),
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Box(
-                        modifier = Modifier
-                            .width(18.dp)
-                            .height(4.dp)
-                            .background(subColor, RoundedCornerShape(2.dp)),
-                    )
-                }
-            }
-            if (index == 0) Spacer(Modifier.height(5.dp))
-        }
-    }
-}
-
-@Composable
-private fun PredictiveBackStylePreviewCard(
-    style: PredictiveBackStyle,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(14.dp)
-    Column(
-        modifier = modifier
-            .clip(shape)
-            .background(if (selected) colors.primary.copy(alpha = 0.08f) else colors.surface)
-            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-            .border(
-                width = if (selected) 2.dp else 1.dp,
-                color = if (selected) colors.primary else colors.dividerLine,
-                shape = shape,
-            )
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        PredictiveBackStylePreviewCanvas(style = style)
-        Spacer(Modifier.height(10.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(6.dp),
         ) {
-            RadioButton(selected = selected, onClick = null)
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote1,
-                color = if (selected) colors.primary else colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
+            ThemeModeIllustration(dark = dark, wide = wide)
         }
+        Text(
+            text = title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            color = if (isSelected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary,
+            style = MiuixTheme.textStyles.body2,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
-/** Draws a representative mid-gesture frame from the exact runtime transform curves. */
 @Composable
-private fun PredictiveBackStylePreviewCanvas(style: PredictiveBackStyle) {
-    val accent = MiuixTheme.colorScheme.primary
-    val shape = RoundedCornerShape(10.dp)
-    val previewProgress = 0.45f
-    val backSpec = predictiveBackBackSpec(style, previewProgress, rtl = false)
-    val frontSpec = predictiveBackFrontSpec(style, previewProgress, rtl = false)
-    BoxWithConstraints(
+private fun ThemeModeIllustration(dark: Boolean, wide: Boolean) {
+    val gradientColors = listOf(
+        Color(0xFF406EFF),
+        Color(0xFF55B9FA),
+    )
+    Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(96.dp)
-            .clip(shape)
-            .background(if (style == PredictiveBackStyle.AOSP) Color.Black else Color.Transparent)
-            .border(0.5.dp, Color.Black.copy(alpha = 0.08f), shape),
+            .aspectRatio(if (wide) 2f else 1f)
+            .squircleClip(20.dp),
     ) {
-        val fullWidth = maxWidth
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationX = backSpec.translationXFraction * size.width
-                    scaleX = backSpec.scale
-                    scaleY = backSpec.scale
-                    alpha = backSpec.alpha
-                },
-        ) {
-            ThemeMockup(
-                dark = true,
-                accent = accent,
-                modifier = Modifier
-                    .width(fullWidth)
-                    .fillMaxHeight(),
+        drawRect(
+            brush = androidx.compose.ui.graphics.Brush.linearGradient(gradientColors),
+            size = size,
+        )
+
+        val barHeight = 176f
+        val barWidth = size.width * 0.84f
+        val startX = (size.width - barWidth) / 2f
+        val barColor = Color.White.copy(alpha = 0.28f)
+        val strokeWidth = 24f
+
+        val topOffset = if (wide) size.height * 0.27f else size.height * 0.22f
+        val bottomOffset = topOffset + size.height * 0.40f
+
+        fun drawCardLine(topY: Float, shortLine: Boolean) {
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(startX, topY),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(44f, 44f),
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.45f),
+                start = Offset(startX + strokeWidth * 2f, topY + barHeight * 0.38f),
+                end = Offset(startX + barWidth - strokeWidth * 3f, topY + barHeight * 0.38f),
+                strokeWidth = strokeWidth,
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.35f),
+                start = Offset(startX + strokeWidth * 2f, topY + barHeight * 0.68f),
+                end = Offset(startX + barWidth * (if (shortLine) 0.45f else 0.62f), topY + barHeight * 0.68f),
+                strokeWidth = strokeWidth,
             )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = backSpec.scrimAlpha)),
-        )
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
-                .graphicsLayer {
-                    translationX = frontSpec.translationXFraction * size.width
-                    scaleX = frontSpec.scale
-                    scaleY = frontSpec.scale
-                    alpha = frontSpec.alpha
-                    clip = true
-                },
-        ) {
-            ThemeMockup(
-                dark = false,
-                accent = accent,
-                modifier = Modifier
-                    .width(fullWidth)
-                    .fillMaxHeight(),
+        drawCardLine(topOffset, shortLine = false)
+        drawCardLine(bottomOffset, shortLine = true)
+
+        if (dark) {
+            drawRect(
+                color = Color.Black.copy(alpha = 0.32f),
+                size = size,
             )
         }
     }

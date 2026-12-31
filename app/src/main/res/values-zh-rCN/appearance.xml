@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="appearance_summary">主题模式、语言、高级材质与布局</string>
-    <string name="appearance_interface">界面</string>
+    <string name="appearance_interface">界面与效果</string>
     <string name="appearance_navigation">导航</string>
     <string name="appearance_bottom_bar">宽屏使用悬浮底栏</string>
     <string name="appearance_bottom_bar_summary">平板或宽窗口下使用底部导航栏代替侧边栏</string>

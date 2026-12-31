@@ -155,7 +155,7 @@
     <string name="toggle_off">off</string>
 
     <!-- Settings -->
-    <string name="section_appearance">Appearance</string>
+    <string name="section_appearance">Appearance &amp; theme</string>
     <string name="setting_theme_title">Theme mode</string>
     <string name="setting_theme_summary">Follow the system, or choose light or dark</string>
     <string name="setting_language_title">Language</string>
@@ -191,6 +191,7 @@
     <string name="link_repo_title">Obtain-Next repository</string>
     <string name="link_repo_summary">github.com/BrigitteLind/Obtain-Next</string>
     <string name="about_oss_title">Open source</string>
+    <string name="about_oss_section_title">Open-source licenses</string>
     <string name="about_licenses_title">Open-source licenses</string>
     <string name="about_licenses_summary">View licenses and acknowledgments for open-source components</string>
     <string name="about_licenses_dialog_text">miuix UI library\nCopyright (C) miuix contributors. Licensed under the Apache License, Version 2.0.\nhttps://github.com/compose-miuix-ui/miuix\n\nKotlin and AndroidX Jetpack Compose\nCopyright (C) JetBrains and Google LLC. Licensed under the Apache License, Version 2.0.\n\nShizuku\nUsed for optional privileged installation via Shizuku API.\nhttps://github.com/RikkaApps/Shizuku-API\n\nUpstream project: ObtainX\nObtain-Next is forked and adapted from ObtainX (https://github.com/bikram-agarwal/ObtainX).</string>
