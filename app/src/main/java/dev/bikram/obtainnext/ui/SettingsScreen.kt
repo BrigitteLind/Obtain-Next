@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +56,7 @@ fun SettingsContent(
     rootAvailable: Boolean?,
     bottomPadding: Dp,
     onOpenAppearance: () -> Unit,
+    onOpenAbout: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val scrollBehavior = MiuixScrollBehavior()
@@ -141,15 +140,21 @@ fun SettingsContent(
             ),
         ) {
             // ------------------------------------------------------ appearance
-            item(key = "appearance") {
-                CardSegment(isFirst = true, isLast = true, outerBottomPadding = 12.dp) {
-                    ArrowPreference(
-                        title = stringResource(R.string.section_appearance),
-                        summary = stringResource(R.string.appearance_summary),
-                        onClick = onOpenAppearance,
-                    )
-                }
+            item(key = "appearance_title") {
+                SmallTitle(text = stringResource(R.string.section_appearance))
             }
+            groupedCardItems(
+                keyPrefix = "settings_appearance",
+                items = listOf(
+                    CardItem("appearance") {
+                        ArrowPreference(
+                            title = stringResource(R.string.section_appearance),
+                            summary = stringResource(R.string.appearance_summary),
+                            onClick = onOpenAppearance,
+                        )
+                    },
+                ),
+            )
 
             // --------------------------------------------------------- updates
             item(key = "updates_title") {
@@ -180,20 +185,6 @@ fun SettingsContent(
                                 if (enabled) vm.permissions.show(forBackgroundChecks = true)
                                 else vm.updateSettings { it.copy(backgroundChecks = false) }
                             },
-                        )
-                    },
-                    CardItem("permissions") {
-                        ArrowPreference(
-                            title = stringResource(R.string.permissions_title),
-                            summary = stringResource(R.string.permissions_summary),
-                            onClick = { vm.permissions.show() },
-                        )
-                    },
-                    CardItem("githubToken") {
-                        ArrowPreference(
-                            title = stringResource(R.string.token_title),
-                            summary = stringResource(if (hasToken) R.string.token_saved else R.string.token_summary),
-                            onClick = { showToken = true },
                         )
                     },
                     CardItem("prereleaseDefault") {
@@ -333,6 +324,30 @@ fun SettingsContent(
                 ),
             )
 
+            // --------------------------------------------- permissions & access
+            item(key = "permissions_title") {
+                SmallTitle(text = stringResource(R.string.section_permissions_access))
+            }
+            groupedCardItems(
+                keyPrefix = "settings_permissions",
+                items = listOf(
+                    CardItem("permissions") {
+                        ArrowPreference(
+                            title = stringResource(R.string.permissions_title),
+                            summary = stringResource(R.string.permissions_summary),
+                            onClick = { vm.permissions.show() },
+                        )
+                    },
+                    CardItem("githubToken") {
+                        ArrowPreference(
+                            title = stringResource(R.string.token_title),
+                            summary = stringResource(if (hasToken) R.string.token_saved else R.string.token_summary),
+                            onClick = { showToken = true },
+                        )
+                    },
+                ),
+            )
+
             // ----------------------------------------------------------- about
             item(key = "about_title") {
                 SmallTitle(text = stringResource(R.string.section_about))
@@ -341,36 +356,10 @@ fun SettingsContent(
                 keyPrefix = "settings_about",
                 items = listOf(
                     CardItem("about") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.about_title),
-                                style = MiuixTheme.textStyles.title4,
-                                color = colors.onSurface,
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.about_desc),
-                                style = MiuixTheme.textStyles.footnote2,
-                                color = colors.onSurfaceVariantSummary,
-                            )
-                        }
-                    },
-                    CardItem("obtainx") {
                         ArrowPreference(
-                            title = stringResource(R.string.link_obtainx_title),
-                            summary = stringResource(R.string.link_obtainx_summary),
-                            onClick = { vm.openUrl("https://github.com/bikram-agarwal/ObtainX") },
-                        )
-                    },
-                    CardItem("miuix") {
-                        ArrowPreference(
-                            title = stringResource(R.string.link_miuix_title),
-                            summary = stringResource(R.string.link_miuix_summary),
-                            onClick = { vm.openUrl("https://github.com/compose-miuix-ui/miuix") },
+                            title = stringResource(R.string.section_about),
+                            summary = stringResource(R.string.about_entry_summary),
+                            onClick = onOpenAbout,
                         )
                     },
                 ),

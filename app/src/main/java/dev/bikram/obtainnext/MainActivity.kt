@@ -87,6 +87,7 @@ import dev.bikram.obtainnext.ui.shouldAutoSelect
 import dev.bikram.obtainnext.ui.windowWidth
 import dev.bikram.obtainnext.ui.AddAppContent
 import dev.bikram.obtainnext.ui.AppDetailContent
+import dev.bikram.obtainnext.ui.AboutContent
 import dev.bikram.obtainnext.ui.AppearanceContent
 import dev.bikram.obtainnext.ui.AppListContent
 import dev.bikram.obtainnext.ui.AppSymbols
@@ -155,7 +156,7 @@ class MainActivity : ComponentActivity() {
 fun ObtainXApp(vm: ObtainXViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var detailId by rememberSaveable { mutableStateOf<String?>(null) }
-    var appearanceOpen by rememberSaveable { mutableStateOf(false) }
+    var settingsSubpage by rememberSaveable { mutableStateOf<String?>(null) }
     val width = windowWidth()
     val split = shouldUseTwoPane(width.value)
     var detailClosedByUser by rememberSaveable { mutableStateOf(false) }
@@ -165,7 +166,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     }
     val selectTab: (Int) -> Unit = { index ->
         if (!split && tab == 0 && detailId != null) closeDetail()
-        appearanceOpen = false
+        settingsSubpage = null
         tab = index
     }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -255,10 +256,10 @@ fun ObtainXApp(vm: ObtainXViewModel) {
         }
     }
 
-    val backAction = twoPaneBackAction(appearanceOpen, tab, detailId)
+    val backAction = twoPaneBackAction(settingsSubpage != null, tab, detailId)
     BackHandler(enabled = backAction != TwoPaneBackAction.EXIT_SYSTEM) {
         when (backAction) {
-            TwoPaneBackAction.CLOSE_APPEARANCE -> appearanceOpen = false
+            TwoPaneBackAction.CLOSE_APPEARANCE -> settingsSubpage = null
             TwoPaneBackAction.OPEN_APPS_TAB -> tab = 0
             TwoPaneBackAction.CLEAR_DETAIL -> closeDetail()
             TwoPaneBackAction.EXIT_SYSTEM -> Unit
@@ -364,10 +365,10 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                             },
                         ) {
                             AnimatedContent(
-                                targetState = appearanceOpen,
+                                targetState = settingsSubpage,
                                 modifier = Modifier.fillMaxSize(),
                                 transitionSpec = {
-                                    if (targetState) {
+                                    if (targetState != null) {
                                         (slideInHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
                                             directionSign * fullWidth
                                         } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
@@ -383,14 +384,20 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                             } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
                                     }
                                 },
-                                label = "appearancePage",
-                            ) { open ->
-                                if (open) {
+                                label = "settingsSubpage",
+                            ) { subpage ->
+                                if (subpage == "appearance") {
                                     AppearanceContent(
                                         vm = vm,
                                         settings = settings,
                                         bottomPadding = pageBottomPadding,
-                                        onBack = { appearanceOpen = false },
+                                        onBack = { settingsSubpage = null },
+                                    )
+                                } else if (subpage == "about") {
+                                    AboutContent(
+                                        vm = vm,
+                                        bottomPadding = pageBottomPadding,
+                                        onBack = { settingsSubpage = null },
                                     )
                                 } else {
                                     Crossfade(
@@ -449,7 +456,7 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                                 defaultIncludePrereleases = settings.includePrereleasesDefault,
                                                 bottomPadding = pageBottomPadding,
                                                 onAdded = { addedAppId ->
-                                                    appearanceOpen = false
+                                                    settingsSubpage = null
                                                     if (addedAppId != null) {
                                                         detailId = addedAppId
                                                         detailClosedByUser = false
@@ -471,7 +478,8 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                                 settings = settings,
                                                 rootAvailable = rootAvailable,
                                                 bottomPadding = pageBottomPadding,
-                                                onOpenAppearance = { appearanceOpen = true },
+                                                onOpenAppearance = { settingsSubpage = "appearance" },
+                                                onOpenAbout = { settingsSubpage = "about" },
                                             )
                                         }
                                     }

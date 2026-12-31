@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="appearance_summary">主题、语言、导航与应用列表布局</string>
+    <string name="appearance_summary">主题模式、语言、高级材质与布局</string>
     <string name="appearance_interface">界面</string>
     <string name="appearance_navigation">导航</string>
     <string name="appearance_bottom_bar">宽屏使用悬浮底栏</string>
     <string name="appearance_bottom_bar_summary">平板或宽窗口下使用底部导航栏代替侧边栏</string>
     <string name="appearance_badge">显示更新角标</string>
     <string name="appearance_badge_summary">在「应用」导航图标上显示可更新应用的数量</string>
-    <string name="appearance_effects">玻璃效果</string>
+    <string name="appearance_materials">材质与效果</string>
+    <string name="advanced_materials_title">高级材质</string>
+    <string name="advanced_materials_summary">玻璃模糊、渐进模糊与平滑圆角</string>
+    <string name="advanced_materials_blur_section">模糊效果</string>
+    <string name="advanced_materials_shape_section">圆角与轮廓</string>
     <string name="appearance_smooth_corners">平滑圆角</string>
     <string name="appearance_smooth_corners_summary">在卡片和控件上使用连续平滑曲线圆角</string>
     <string name="appearance_smooth_corners_unsupported">当前设备不支持平滑圆角（需要 Android 13 及以上系统）</string>

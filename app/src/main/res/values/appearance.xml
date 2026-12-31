@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="appearance_summary">Theme, language, navigation and list layout</string>
+    <string name="appearance_summary">Theme mode, language, materials and layout</string>
     <string name="appearance_interface">Interface</string>
     <string name="appearance_navigation">Navigation</string>
     <string name="appearance_bottom_bar">Floating bottom bar on wide screens</string>
     <string name="appearance_bottom_bar_summary">Use the bottom bar instead of the sidebar on tablets and in wide windows</string>
     <string name="appearance_badge">Show update badge</string>
     <string name="appearance_badge_summary">Show the number of available updates on the Apps tab</string>
-    <string name="appearance_effects">Glass effects</string>
+    <string name="appearance_materials">Materials</string>
+    <string name="advanced_materials_title">Advanced materials</string>
+    <string name="advanced_materials_summary">Glass blur, progressive blur and smooth corners</string>
+    <string name="advanced_materials_blur_section">Blur effects</string>
+    <string name="advanced_materials_shape_section">Corners</string>
     <string name="appearance_smooth_corners">Smooth corners</string>
     <string name="appearance_smooth_corners_summary">Use continuous smooth curves on cards and controls</string>
     <string name="appearance_smooth_corners_unsupported">Smooth corners are not available on this device (Android 13+ required)</string>

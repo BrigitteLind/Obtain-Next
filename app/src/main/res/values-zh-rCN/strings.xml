@@ -24,7 +24,7 @@
     <string name="backup_title">备份</string>
     <string name="backup_subtitle">导出或导入应用库</string>
     <string name="settings_title">设置</string>
-    <string name="settings_subtitle">外观、更新与关于</string>
+    <string name="settings_subtitle">外观、更新与通用</string>
     <string name="detail_subtitle_installed">已安装 %1$s</string>
     <string name="detail_subtitle_latest">最新 %1$s</string>
 
@@ -155,7 +155,7 @@
 
     <!-- Settings -->
     <string name="section_appearance">外观</string>
-    <string name="setting_theme_title">主题</string>
+    <string name="setting_theme_title">主题模式</string>
     <string name="setting_theme_summary">跟随系统，或选择浅色、深色</string>
     <string name="setting_language_title">语言</string>
     <string name="setting_language_summary">整个应用的界面语言</string>
@@ -181,7 +181,18 @@
     <string name="root_status_refresh_summary">点击重新检测</string>
     <string name="section_about">关于</string>
     <string name="about_title">Obtain-Next</string>
-    <string name="about_desc">版本 v4 · 使用 Kotlin、Jetpack Compose 和 miuix（0.9.5-rc07）构建。</string>
+    <string name="about_desc">使用 Kotlin、Jetpack Compose 和 miuix（0.9.5-rc08）构建。</string>
+    <string name="about_entry_summary">版本信息、项目链接与开源许可证</string>
+    <string name="section_permissions_access">权限与访问</string>
+    <string name="about_version_title">版本</string>
+    <string name="about_package_title">应用包名</string>
+    <string name="about_links_title">项目链接</string>
+    <string name="link_repo_title">Obtain-Next 仓库</string>
+    <string name="link_repo_summary">github.com/BrigitteLind/Obtain-Next</string>
+    <string name="about_oss_title">开源信息</string>
+    <string name="about_licenses_title">开源许可证</string>
+    <string name="about_licenses_summary">查看所使用开源组件的许可证与致谢</string>
+    <string name="about_licenses_dialog_text">miuix UI 组件库\nCopyright (C) miuix contributors. 基于 Apache License 2.0 许可开源。\nhttps://github.com/compose-miuix-ui/miuix\n\nKotlin 与 AndroidX Jetpack Compose\nCopyright (C) JetBrains and Google LLC. 基于 Apache License 2.0 许可开源。\n\nShizuku\n通过 Shizuku API 提供可选的免确认安装能力。\nhttps://github.com/RikkaApps/Shizuku-API\n\n上游项目：ObtainX\nObtain-Next 基于 ObtainX（https://github.com/bikram-agarwal/ObtainX）分支并独立维护。</string>
     <string name="link_obtainx_title">上游项目：ObtainX</string>
     <string name="link_obtainx_summary">github.com/bikram-agarwal/ObtainX</string>
     <string name="link_miuix_title">miuix UI 库</string>
