@@ -6,6 +6,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -79,8 +80,8 @@ internal object GlassMotion {
     val fadeOutSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 140)
     val crossfadeSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 220, easing = FastOutSlowInEasing)
 
-    /** Download progress interpolation: deliberate, linear-ish and never springy. */
-    val progressSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+    /** Download progress interpolation: linear so frequent updates never starve a slow-in ramp. */
+    val progressSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 200, easing = LinearEasing)
 
     /** Per-app detail entrance (used when the wide-pane detail swaps apps in place). */
     val screenInSpec: FiniteAnimationSpec<Float> = tween(durationMillis = 240, easing = FastOutSlowInEasing)

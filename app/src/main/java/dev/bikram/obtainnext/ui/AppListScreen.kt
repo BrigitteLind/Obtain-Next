@@ -882,7 +882,7 @@ private fun AppCard(
                         CardStatusStage.Downloading -> Column {
                             Text(
                                 text = if (progress != null) {
-                                    stringResource(R.string.downloading_progress, (progress * 100).toInt())
+                                    stringResource(R.string.downloading_progress, (animatedProgress * 100).toInt())
                                 } else {
                                     stringResource(R.string.downloading)
                                 },

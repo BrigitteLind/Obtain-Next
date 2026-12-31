@@ -385,14 +385,17 @@ private fun AppDetailContentBody(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
                                         TextButton(
                                             text = stringResource(R.string.common_cancel),
                                             onClick = { vm.cancelDownload(app.id) },
                                             textStyle = MiuixTheme.textStyles.footnote1,
                                         )
                                         AnimatedVisibility(
-                                            visible = activeDownloads.isNotEmpty(),
+                                            visible = activeDownloads.any { it != app.id },
                                             enter = GlassMotion.expandEnter,
                                             exit = GlassMotion.expandExit,
                                         ) {
@@ -412,14 +415,17 @@ private fun AppDetailContentBody(
                                         color = colors.primary,
                                     )
                                     Spacer(Modifier.height(4.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
                                         TextButton(
                                             text = stringResource(R.string.common_cancel),
                                             onClick = { vm.cancelDownload(app.id) },
                                             textStyle = MiuixTheme.textStyles.footnote1,
                                         )
                                         AnimatedVisibility(
-                                            visible = activeDownloads.isNotEmpty(),
+                                            visible = activeDownloads.any { it != app.id },
                                             enter = GlassMotion.expandEnter,
                                             exit = GlassMotion.expandExit,
                                         ) {

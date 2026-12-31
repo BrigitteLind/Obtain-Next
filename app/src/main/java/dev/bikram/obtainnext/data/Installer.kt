@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.os.SystemClock
 import dev.bikram.obtainnext.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -140,6 +141,7 @@ class Installer(
                     val total = body.contentLength().takeIf { it > 0 } ?: app.latestApkSize ?: -1L
                     var done = 0L
                     var lastEmit = 0L
+                    var lastEmitTimeMs = 0L
                     body.byteStream().use { input ->
                         tmp.outputStream().use { out ->
                             val buf = ByteArray(64 * 1024)
@@ -152,8 +154,12 @@ class Installer(
                                 done += n
                                 if (total > 0) {
                                     val p = (done.toFloat() / total).coerceIn(0f, 1f)
-                                    if (done - lastEmit > 128 * 1024 || p >= 1f) {
+                                    val nowMs = SystemClock.elapsedRealtime()
+                                    // Time-based throttle: cap emissions (and notification updates) to ~7/s
+                                    // so UI progress animations are not restarted every few milliseconds.
+                                    if (p >= 1f || nowMs - lastEmitTimeMs >= 150L) {
                                         lastEmit = done
+                                        lastEmitTimeMs = nowMs
                                         _progress.update { it + (app.id to p) }
                                         notifications.startOrUpdate(app, p, done, total)
                                     }
