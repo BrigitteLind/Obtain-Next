@@ -7,6 +7,14 @@
     <string name="appearance_bottom_bar_summary">平板或宽窗口下使用底部导航栏代替侧边栏</string>
     <string name="appearance_badge">显示更新角标</string>
     <string name="appearance_badge_summary">在「应用」导航图标上显示可更新应用的数量</string>
+    <string name="appearance_predictive_back">预测性返回动画</string>
+    <string name="appearance_predictive_back_summary">从屏幕边缘滑动返回时，实时跟随手势预览返回后的界面</string>
+    <string name="appearance_predictive_back_style">动画风格</string>
+    <string name="appearance_predictive_back_style_summary">应用于应用内页面的返回手势；返回桌面由系统默认动画处理</string>
+    <string name="predictive_back_style_miuix">Miuix 标准</string>
+    <string name="predictive_back_style_miuix_summary">顶层页面跟随手指滑出，底层页面四分之一视差滑入</string>
+    <string name="predictive_back_style_aosp">AOSP</string>
+    <string name="predictive_back_style_aosp_summary">安卓原生交叉淡化：当前页面缩小并渐隐，底层页面淡入</string>
     <string name="appearance_materials">材质与效果</string>
     <string name="advanced_materials_title">高级材质</string>
     <string name="advanced_materials_summary">玻璃模糊、渐进模糊与平滑圆角</string>

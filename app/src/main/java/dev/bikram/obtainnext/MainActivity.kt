@@ -10,7 +10,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -19,7 +18,10 @@ import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -76,6 +78,7 @@ import androidx.core.view.WindowCompat
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.bikram.obtainnext.data.AppUiState
+import dev.bikram.obtainnext.data.PredictiveBackStyle
 import dev.bikram.obtainnext.data.UpdateStatus
 import dev.bikram.obtainnext.data.InstallMethod
 import androidx.compose.runtime.key
@@ -98,7 +101,9 @@ import dev.bikram.obtainnext.ui.LocalBlurEnabled
 import dev.bikram.obtainnext.ui.LocalNavigationRail
 import dev.bikram.obtainnext.ui.LocalNavigationRailViewportStartPx
 import dev.bikram.obtainnext.ui.LocalPageBackdrop
+import dev.bikram.obtainnext.ui.LocalPredictiveBackSuppress
 import dev.bikram.obtainnext.ui.LocalSearchBridge
+import dev.bikram.obtainnext.ui.PredictiveBackContainer
 import dev.bikram.obtainnext.ui.SearchBridge
 import dev.bikram.obtainnext.ui.LocalTopBarBlur
 import dev.bikram.obtainnext.ui.LocalTopBarStartInset
@@ -257,14 +262,6 @@ fun ObtainXApp(vm: ObtainXViewModel) {
     }
 
     val backAction = twoPaneBackAction(settingsSubpage != null, tab, detailId)
-    BackHandler(enabled = backAction != TwoPaneBackAction.EXIT_SYSTEM) {
-        when (backAction) {
-            TwoPaneBackAction.CLOSE_APPEARANCE -> settingsSubpage = null
-            TwoPaneBackAction.OPEN_APPS_TAB -> tab = 0
-            TwoPaneBackAction.CLEAR_DETAIL -> closeDetail()
-            TwoPaneBackAction.EXIT_SYSTEM -> Unit
-        }
-    }
 
     val railState = rememberGlassNavigationRailState(initialExpanded = true)
     val colors = MiuixTheme.colorScheme
@@ -364,123 +361,158 @@ fun ObtainXApp(vm: ObtainXViewModel) {
                                 }
                             },
                         ) {
-                            AnimatedContent(
-                                targetState = settingsSubpage,
-                                modifier = Modifier.fillMaxSize(),
-                                transitionSpec = {
-                                    if (targetState != null) {
-                                        (slideInHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
-                                            directionSign * fullWidth
-                                        } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
-                                            (slideOutHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
-                                                -directionSign * fullWidth / 5
-                                            } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
-                                    } else {
-                                        (slideInHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
-                                            -directionSign * fullWidth / 5
-                                        } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
-                                            (slideOutHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
-                                                directionSign * fullWidth
-                                            } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
+                            val mainTabContent: @Composable (Int, Boolean) -> Unit = { currentTab, hasDetail ->
+                                when (currentTab) {
+                                    0 -> AppPanes(
+                                        width = width,
+                                        hasDetail = hasDetail,
+                                        empty = firstId == null,
+                                        list = {
+                                            AppListContent(
+                                                vm = vm,
+                                                states = states,
+                                                refreshing = refreshing,
+                                                downloading = downloading,
+                                                progress = progress,
+                                                busyInstalling = busyInstalling,
+                                                topBarExpandable = settings.topBarExpandable,
+                                                cardCompact = settings.cardCompact,
+                                                bottomPadding = pageBottomPadding,
+                                                selectedAppId = detailId,
+                                                onOpenDetail = { id ->
+                                                    detailId = id
+                                                    detailClosedByUser = false
+                                                },
+                                                onGoAdd = { tab = 1 },
+                                            )
+                                        },
+                                    ) {
+                                        val shownState = paneDetailState
+                                        if (shownState != null) {
+                                            val shownId = shownState.app.id
+                                            key(shownId) {
+                                                AppDetailContent(
+                                                    vm = vm,
+                                                    state = shownState,
+                                                    checking = checking.contains(shownId),
+                                                    downloading = downloading.contains(shownId),
+                                                    progress = progress[shownId],
+                                                    busy = busyInstalling.contains(shownId),
+                                                    rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
+                                                        rootAvailable == true,
+                                                    bottomPadding = pageBottomPadding,
+                                                    onBack = if (split) null else closeDetail,
+                                                )
+                                            }
+                                        }
                                     }
-                                },
-                                label = "settingsSubpage",
-                            ) { subpage ->
-                                if (subpage == "appearance") {
-                                    AppearanceContent(
+
+                                    1 -> AddAppContent(
+                                        vm = vm,
+                                        defaultIncludePrereleases = settings.includePrereleasesDefault,
+                                        bottomPadding = pageBottomPadding,
+                                        onAdded = { addedAppId ->
+                                            settingsSubpage = null
+                                            if (addedAppId != null) {
+                                                detailId = addedAppId
+                                                detailClosedByUser = false
+                                            } else if (!split && detailId != null) {
+                                                closeDetail()
+                                            }
+                                            tab = 0
+                                        },
+                                    )
+
+                                    2 -> BackupContent(
                                         vm = vm,
                                         settings = settings,
                                         bottomPadding = pageBottomPadding,
-                                        onBack = { settingsSubpage = null },
                                     )
-                                } else if (subpage == "about") {
-                                    AboutContent(
+
+                                    else -> SettingsContent(
                                         vm = vm,
+                                        settings = settings,
+                                        rootAvailable = rootAvailable,
                                         bottomPadding = pageBottomPadding,
-                                        onBack = { settingsSubpage = null },
+                                        onOpenAppearance = { settingsSubpage = "appearance" },
+                                        onOpenAbout = { settingsSubpage = "about" },
                                     )
-                                } else {
-                                    Crossfade(
-                                        targetState = tab,
-                                        modifier = Modifier.fillMaxSize(),
-                                        animationSpec = GlassMotion.crossfadeSpec,
-                                        label = "tabPage",
-                                    ) { currentTab ->
-                                        when (currentTab) {
-                                            0 -> AppPanes(
-                                                width = width,
-                                                hasDetail = detailState != null,
-                                                empty = firstId == null,
-                                                list = {
-                                                    AppListContent(
-                                                        vm = vm,
-                                                        states = states,
-                                                        refreshing = refreshing,
-                                                        downloading = downloading,
-                                                        progress = progress,
-                                                        busyInstalling = busyInstalling,
-                                                        topBarExpandable = settings.topBarExpandable,
-                                                        cardCompact = settings.cardCompact,
-                                                        bottomPadding = pageBottomPadding,
-                                                        selectedAppId = detailId,
-                                                        onOpenDetail = { id ->
-                                                            detailId = id
-                                                            detailClosedByUser = false
-                                                        },
-                                                        onGoAdd = { tab = 1 },
-                                                    )
-                                                },
-                                            ) {
-                                                val shownState = paneDetailState
-                                                if (shownState != null) {
-                                                    val shownId = shownState.app.id
-                                                    key(shownId) {
-                                                        AppDetailContent(
-                                                            vm = vm,
-                                                            state = shownState,
-                                                            checking = checking.contains(shownId),
-                                                            downloading = downloading.contains(shownId),
-                                                            progress = progress[shownId],
-                                                            busy = busyInstalling.contains(shownId),
-                                                            rootActive = InstallMethod.fromId(settings.installMethod) == InstallMethod.ROOT &&
-                                                                rootAvailable == true,
-                                                            bottomPadding = pageBottomPadding,
-                                                            onBack = if (split) null else closeDetail,
-                                                        )
-                                                    }
-                                                }
+                                }
+                            }
+
+                            PredictiveBackContainer(
+                                // On split screens a detail panel lives beside the list, so only
+                                // full-width detail pages participate in gesture back previews.
+                                predictiveEnabled = settings.predictiveBackEnabled &&
+                                    !(backAction == TwoPaneBackAction.CLEAR_DETAIL && split),
+                                backAction = backAction,
+                                style = PredictiveBackStyle.fromId(settings.predictiveBackStyle),
+                                onCommitBack = { action ->
+                                    when (action) {
+                                        TwoPaneBackAction.CLOSE_APPEARANCE -> settingsSubpage = null
+                                        TwoPaneBackAction.OPEN_APPS_TAB -> tab = 0
+                                        TwoPaneBackAction.CLEAR_DETAIL -> closeDetail()
+                                        TwoPaneBackAction.EXIT_SYSTEM -> Unit
+                                    }
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                                underlyingContent = { action ->
+                                    when (action) {
+                                        TwoPaneBackAction.CLOSE_APPEARANCE -> mainTabContent(tab, detailState != null)
+                                        TwoPaneBackAction.OPEN_APPS_TAB -> mainTabContent(0, detailState != null)
+                                        TwoPaneBackAction.CLEAR_DETAIL -> mainTabContent(0, false)
+                                        TwoPaneBackAction.EXIT_SYSTEM -> Unit
+                                    }
+                                },
+                            ) {
+                                val suppressTransition = LocalPredictiveBackSuppress.current
+                                AnimatedContent(
+                                    targetState = settingsSubpage,
+                                    modifier = Modifier.fillMaxSize(),
+                                    transitionSpec = {
+                                        when {
+                                            suppressTransition -> EnterTransition.None togetherWith ExitTransition.None
+                                            targetState != null -> {
+                                                (slideInHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
+                                                    directionSign * fullWidth
+                                                } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
+                                                    (slideOutHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
+                                                        -directionSign * fullWidth / 5
+                                                    } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
                                             }
-
-                                            1 -> AddAppContent(
-                                                vm = vm,
-                                                defaultIncludePrereleases = settings.includePrereleasesDefault,
-                                                bottomPadding = pageBottomPadding,
-                                                onAdded = { addedAppId ->
-                                                    settingsSubpage = null
-                                                    if (addedAppId != null) {
-                                                        detailId = addedAppId
-                                                        detailClosedByUser = false
-                                                    } else if (!split && detailId != null) {
-                                                        closeDetail()
-                                                    }
-                                                    tab = 0
-                                                },
-                                            )
-
-                                            2 -> BackupContent(
-                                                vm = vm,
-                                                settings = settings,
-                                                bottomPadding = pageBottomPadding,
-                                            )
-
-                                            else -> SettingsContent(
-                                                vm = vm,
-                                                settings = settings,
-                                                rootAvailable = rootAvailable,
-                                                bottomPadding = pageBottomPadding,
-                                                onOpenAppearance = { settingsSubpage = "appearance" },
-                                                onOpenAbout = { settingsSubpage = "about" },
-                                            )
+                                            else -> {
+                                                (slideInHorizontally(animationSpec = GlassMotion.pageExitSpec) { fullWidth ->
+                                                    -directionSign * fullWidth / 5
+                                                } + fadeIn(animationSpec = GlassMotion.fadeInSpec)) togetherWith
+                                                    (slideOutHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
+                                                        directionSign * fullWidth
+                                                    } + fadeOut(animationSpec = GlassMotion.fadeOutSpec))
+                                            }
+                                        }
+                                    },
+                                    label = "settingsSubpage",
+                                ) { subpage ->
+                                    if (subpage == "appearance") {
+                                        AppearanceContent(
+                                            vm = vm,
+                                            settings = settings,
+                                            bottomPadding = pageBottomPadding,
+                                            onBack = { settingsSubpage = null },
+                                        )
+                                    } else if (subpage == "about") {
+                                        AboutContent(
+                                            vm = vm,
+                                            bottomPadding = pageBottomPadding,
+                                            onBack = { settingsSubpage = null },
+                                        )
+                                    } else {
+                                        Crossfade(
+                                            targetState = tab,
+                                            modifier = Modifier.fillMaxSize(),
+                                            animationSpec = if (suppressTransition) snap() else GlassMotion.crossfadeSpec,
+                                            label = "tabPage",
+                                        ) { currentTab ->
+                                            mainTabContent(currentTab, detailState != null)
                                         }
                                     }
                                 }

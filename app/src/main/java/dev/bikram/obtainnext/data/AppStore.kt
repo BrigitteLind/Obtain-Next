@@ -231,6 +231,8 @@ class AppStore private constructor(context: Context) {
             put("cardCompact", s.cardCompact)
             put("minUpdateAgeDays", s.minUpdateAgeDays)
             put("matchAppIconColors", s.matchAppIconColors)
+            put("predictiveBackEnabled", s.predictiveBackEnabled)
+            put("predictiveBackStyle", PredictiveBackStyle.fromId(s.predictiveBackStyle).id)
         }
 
         /** Maps legacy Monet theme modes (3/4/5) to follow-system/light/dark and drops unknown values. */
@@ -268,6 +270,10 @@ class AppStore private constructor(context: Context) {
                 cardCompact = o.optBoolean("cardCompact", false),
                 minUpdateAgeDays = o.optInt("minUpdateAgeDays", 0).coerceAtLeast(0),
                 matchAppIconColors = o.optBoolean("matchAppIconColors", false),
+                predictiveBackEnabled = o.optBoolean("predictiveBackEnabled", true),
+                predictiveBackStyle = PredictiveBackStyle.fromId(
+                    o.strOrNull("predictiveBackStyle"),
+                ).id,
             )
         }
     }

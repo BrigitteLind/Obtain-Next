@@ -126,7 +126,21 @@ data class Settings(
     val minUpdateAgeDays: Int = 0,
     /** Appearance: locally tint an app's detail page from the colors of its icon. */
     val matchAppIconColors: Boolean = false,
+    /** Appearance: enable predictive back gesture transitions for in-app pages. */
+    val predictiveBackEnabled: Boolean = true,
+    /** Appearance: predictive back visual style ("miuix" or "aosp"). */
+    val predictiveBackStyle: String = PredictiveBackStyle.MIUIX.id,
 )
+
+/** Visual style of the in-app predictive back animation. */
+enum class PredictiveBackStyle(val id: String) {
+    MIUIX("miuix"),
+    AOSP("aosp");
+
+    companion object {
+        fun fromId(raw: String?): PredictiveBackStyle = entries.firstOrNull { it.id == raw } ?: MIUIX
+    }
+}
 
 /** Supported APK installation backends. */
 enum class InstallMethod(val id: String) {

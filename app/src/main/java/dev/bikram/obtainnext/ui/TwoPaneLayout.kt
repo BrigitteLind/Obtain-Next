@@ -8,6 +8,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -25,6 +26,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -45,6 +47,9 @@ internal fun shouldAutoSelect(split: Boolean, tab: Int, detailId: String?, close
     split && tab == 0 && detailId == null && !closed
 
 internal enum class TwoPaneBackAction { CLOSE_APPEARANCE, OPEN_APPS_TAB, CLEAR_DETAIL, EXIT_SYSTEM }
+
+/** When true, predictive back has already animated the pop and route swaps must not animate again. */
+internal val LocalPredictiveBackSuppress = staticCompositionLocalOf { false }
 
 // Closing a detail is the same navigation operation on both sides of the breakpoint.
 internal fun twoPaneBackAction(appearanceOpen: Boolean, tab: Int, detailId: String?) = when {
@@ -119,10 +124,13 @@ internal fun AppPanes(
     if (!shouldUseTwoPane(width.value)) {
         // Mirror the push / pop direction in RTL so "forward" always comes from the end edge.
         val directionSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1 else 1
+        val suppressTransition = LocalPredictiveBackSuppress.current
         AnimatedContent(
             targetState = hasDetail,
             transitionSpec = {
-                if (targetState) {
+                if (suppressTransition) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else if (targetState) {
                     // List -> detail: the detail page pushes in from the end edge while the
                     // list recedes a quarter width and fades, keeping focus on the new page.
                     (slideInHorizontally(animationSpec = GlassMotion.pageEnterSpec) { fullWidth ->
@@ -157,7 +165,7 @@ internal fun AppPanes(
             Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                 Crossfade(
                     targetState = hasDetail,
-                    animationSpec = GlassMotion.crossfadeSpec,
+                    animationSpec = if (LocalPredictiveBackSuppress.current) snap() else GlassMotion.crossfadeSpec,
                     label = "detailPane",
                 ) { showDetail ->
                     if (showDetail) {

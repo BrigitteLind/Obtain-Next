@@ -7,6 +7,14 @@
     <string name="appearance_bottom_bar_summary">Use the bottom bar instead of the sidebar on tablets and in wide windows</string>
     <string name="appearance_badge">Show update badge</string>
     <string name="appearance_badge_summary">Show the number of available updates on the Apps tab</string>
+    <string name="appearance_predictive_back">Predictive back animation</string>
+    <string name="appearance_predictive_back_summary">Preview the destination page live when swiping from the screen edge to go back</string>
+    <string name="appearance_predictive_back_style">Animation style</string>
+    <string name="appearance_predictive_back_style_summary">Applies to pages inside the app; the home screen follows the system style</string>
+    <string name="predictive_back_style_miuix">Miuix standard</string>
+    <string name="predictive_back_style_miuix_summary">Page follows your finger out while the page below parallax-slides in</string>
+    <string name="predictive_back_style_aosp">AOSP</string>
+    <string name="predictive_back_style_aosp_summary">Android stock crossfade: current page scales down and fades out</string>
     <string name="appearance_materials">Materials</string>
     <string name="advanced_materials_title">Advanced materials</string>
     <string name="advanced_materials_summary">Glass blur, progressive blur and smooth corners</string>

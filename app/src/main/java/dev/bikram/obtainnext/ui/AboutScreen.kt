@@ -1,6 +1,5 @@
 package dev.bikram.obtainnext.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +54,6 @@ fun AboutContent(
     bottomPadding: Dp,
     onBack: () -> Unit,
 ) {
-    BackHandler(onBack = onBack)
     val colors = MiuixTheme.colorScheme
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()

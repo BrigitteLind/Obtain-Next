@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -44,6 +45,7 @@ import dev.bikram.obtainnext.R
 import dev.bikram.obtainnext.data.AppLanguageTags
 import dev.bikram.obtainnext.data.AppStore
 import dev.bikram.obtainnext.data.LANGUAGE_SYSTEM
+import dev.bikram.obtainnext.data.PredictiveBackStyle
 import dev.bikram.obtainnext.data.Settings
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.RadioButton
@@ -66,7 +68,6 @@ fun AppearanceContent(
     onBack: () -> Unit,
 ) {
     var showMaterials by rememberSaveable { mutableStateOf(false) }
-    BackHandler(onBack = onBack)
     BackHandler(enabled = showMaterials, onBack = { showMaterials = false })
 
     if (showMaterials) {
@@ -185,24 +186,86 @@ fun AppearanceContent(
             item(key = "navigation_title") { SmallTitle(text = stringResource(R.string.appearance_navigation)) }
             groupedCardItems(
                 keyPrefix = "navigation",
-                items = listOf(
-                    CardItem("wideScreenBottomBar") {
-                        SwitchPreference(
-                            title = stringResource(R.string.appearance_bottom_bar),
-                            summary = stringResource(R.string.appearance_bottom_bar_summary),
-                            checked = settings.wideScreenBottomBar,
-                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(wideScreenBottomBar = enabled) } },
+                items = buildList {
+                    add(
+                        CardItem("wideScreenBottomBar") {
+                            SwitchPreference(
+                                title = stringResource(R.string.appearance_bottom_bar),
+                                summary = stringResource(R.string.appearance_bottom_bar_summary),
+                                checked = settings.wideScreenBottomBar,
+                                onCheckedChange = { enabled -> vm.updateSettings { it.copy(wideScreenBottomBar = enabled) } },
+                            )
+                        },
+                    )
+                    add(
+                        CardItem("showUpdateBadge") {
+                            SwitchPreference(
+                                title = stringResource(R.string.appearance_badge),
+                                summary = stringResource(R.string.appearance_badge_summary),
+                                checked = settings.showUpdateBadge,
+                                onCheckedChange = { enabled -> vm.updateSettings { it.copy(showUpdateBadge = enabled) } },
+                            )
+                        },
+                    )
+                    add(
+                        CardItem("predictiveBack") {
+                            SwitchPreference(
+                                title = stringResource(R.string.appearance_predictive_back),
+                                summary = stringResource(R.string.appearance_predictive_back_summary),
+                                checked = settings.predictiveBackEnabled,
+                                onCheckedChange = { enabled ->
+                                    vm.updateSettings { it.copy(predictiveBackEnabled = enabled) }
+                                },
+                            )
+                        },
+                    )
+                    if (settings.predictiveBackEnabled) {
+                        add(
+                            CardItem("predictiveBackStyle") {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.appearance_predictive_back_style),
+                                        style = MiuixTheme.textStyles.title4,
+                                        color = colors.onSurface,
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        text = stringResource(R.string.appearance_predictive_back_style_summary),
+                                        style = MiuixTheme.textStyles.footnote2,
+                                        color = colors.onSurfaceVariantSummary,
+                                    )
+                                    Spacer(Modifier.height(14.dp))
+                                    val currentStyle = PredictiveBackStyle.fromId(settings.predictiveBackStyle)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        listOf(
+                                            PredictiveBackStyle.MIUIX to stringResource(R.string.predictive_back_style_miuix),
+                                            PredictiveBackStyle.AOSP to stringResource(R.string.predictive_back_style_aosp),
+                                        ).forEach { (style, label) ->
+                                            PredictiveBackStylePreviewCard(
+                                                style = style,
+                                                label = label,
+                                                selected = currentStyle == style,
+                                                onClick = {
+                                                    if (currentStyle != style) {
+                                                        vm.updateSettings { it.copy(predictiveBackStyle = style.id) }
+                                                    }
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                }
+                            },
                         )
-                    },
-                    CardItem("showUpdateBadge") {
-                        SwitchPreference(
-                            title = stringResource(R.string.appearance_badge),
-                            summary = stringResource(R.string.appearance_badge_summary),
-                            checked = settings.showUpdateBadge,
-                            onCheckedChange = { enabled -> vm.updateSettings { it.copy(showUpdateBadge = enabled) } },
-                        )
-                    },
-                ),
+                    }
+                },
             )
 
             item(key = "materials_title") { SmallTitle(text = stringResource(R.string.appearance_materials)) }
@@ -496,6 +559,113 @@ private fun ThemeMockup(dark: Boolean, accent: Color, modifier: Modifier = Modif
                 }
             }
             if (index == 0) Spacer(Modifier.height(5.dp))
+        }
+    }
+}
+
+@Composable
+private fun PredictiveBackStylePreviewCard(
+    style: PredictiveBackStyle,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) colors.primary.copy(alpha = 0.08f) else colors.surface)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) colors.primary else colors.dividerLine,
+                shape = shape,
+            )
+            .padding(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PredictiveBackStylePreviewCanvas(style = style)
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(selected = selected, onClick = null)
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = label,
+                style = MiuixTheme.textStyles.footnote1,
+                color = if (selected) colors.primary else colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+/** Draws a representative mid-gesture frame from the exact runtime transform curves. */
+@Composable
+private fun PredictiveBackStylePreviewCanvas(style: PredictiveBackStyle) {
+    val accent = MiuixTheme.colorScheme.primary
+    val shape = RoundedCornerShape(10.dp)
+    val previewProgress = 0.45f
+    val backSpec = predictiveBackBackSpec(style, previewProgress, rtl = false)
+    val frontSpec = predictiveBackFrontSpec(style, previewProgress, rtl = false)
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(96.dp)
+            .clip(shape)
+            .background(if (style == PredictiveBackStyle.AOSP) Color.Black else Color.Transparent)
+            .border(0.5.dp, Color.Black.copy(alpha = 0.08f), shape),
+    ) {
+        val fullWidth = maxWidth
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = backSpec.translationXFraction * size.width
+                    scaleX = backSpec.scale
+                    scaleY = backSpec.scale
+                    alpha = backSpec.alpha
+                },
+        ) {
+            ThemeMockup(
+                dark = true,
+                accent = accent,
+                modifier = Modifier
+                    .width(fullWidth)
+                    .fillMaxHeight(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = backSpec.scrimAlpha)),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(12.dp))
+                .graphicsLayer {
+                    translationX = frontSpec.translationXFraction * size.width
+                    scaleX = frontSpec.scale
+                    scaleY = frontSpec.scale
+                    alpha = frontSpec.alpha
+                    clip = true
+                },
+        ) {
+            ThemeMockup(
+                dark = false,
+                accent = accent,
+                modifier = Modifier
+                    .width(fullWidth)
+                    .fillMaxHeight(),
+            )
         }
     }
 }
